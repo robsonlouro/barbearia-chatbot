@@ -1,4 +1,5 @@
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
+import { createServer } from 'node:http';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { SERVICES, findService } from './services.js';
@@ -117,4 +118,38 @@ bot.on('message:text', async (ctx) => {
 });
 
 bot.catch((error) => console.error('Bot error:', error));
-bot.start({ onStart: () => console.log(`${config.businessName} bot iniciado em modo polling.`) });
+
+if (process.env.POLLING === 'true') {
+  bot.start({ onStart: () => console.log(`${config.businessName} bot iniciado em modo polling.`) });
+} else {
+  const port = Number(process.env.PORT || 3000);
+  const webhookPath = '/telegram/webhook';
+  const handleUpdate = webhookCallback(bot, 'http');
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('Barbearia chatbot online');
+    }
+    if (req.method === 'POST' && req.url === webhookPath) {
+      const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+      const receivedSecret = req.headers['x-telegram-bot-api-secret-token'];
+      if (expectedSecret && receivedSecret !== expectedSecret) {
+        res.writeHead(401); return res.end('unauthorized');
+      }
+      return handleUpdate(req, res);
+    }
+    res.writeHead(404); return res.end('not found');
+  });
+  server.listen(port, '0.0.0.0', async () => {
+    console.log(`${config.businessName} bot ouvindo na porta ${port} em modo webhook.`);
+    const baseUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+    if (baseUrl) {
+      try {
+        await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined });
+        console.log(`Webhook registrado em ${baseUrl}${webhookPath}`);
+      } catch (error) { console.error('Falha ao registrar webhook:', error); }
+    } else {
+      console.warn('PUBLIC_URL/RENDER_EXTERNAL_URL ausente; webhook não registrado.');
+    }
+  });
+}
