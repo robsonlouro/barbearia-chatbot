@@ -1,0 +1,141 @@
+import OpenAI from 'openai';
+import { DateTime } from 'luxon';
+import { config } from './config.js';
+import { SERVICES } from './services.js';
+import { parseDate, formatDate, formatTime } from './date.js';
+import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { getSession, saveSession, clearSession } from './store.js';
+
+const tools = [
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_horarios',
+      description: 'Consulta horários livres para um serviço em uma data. Use quando já houver serviço e data suficientes.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          service_id: { type: 'string', enum: SERVICES.map((service) => service.id) },
+          date: { type: 'string', description: 'Data em DD/MM, DD/MM/AAAA, hoje ou amanhã.' },
+        },
+        required: ['service_id', 'date'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'selecionar_horario',
+      description: 'Seleciona um horário disponível e prepara uma confirmação. Nunca confirme sem o cliente dizer claramente que quer confirmar.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          service_id: { type: 'string', enum: SERVICES.map((service) => service.id) },
+          start: { type: 'string', description: 'Use exatamente o ISO 8601 retornado por consultar_horarios.' },
+        },
+        required: ['service_id', 'start'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'confirmar_agendamento',
+      description: 'Cria o evento no Google Calendar. Só use após confirmação explícita do cliente, como sim, confirmar ou pode marcar.',
+      parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    },
+  },
+];
+
+function serviceById(id) { return SERVICES.find((service) => service.id === id); }
+function normalizeName(name) { return name || 'Cliente do Telegram'; }
+
+async function executeTool(name, args, { chatId, customerName, session }) {
+  if (name === 'consultar_horarios') {
+    const service = serviceById(args.service_id);
+    const date = parseDate(args.date);
+    if (!service || !date) return { ok: false, message: 'Serviço ou data inválidos.' };
+    if (date < DateTime.now().setZone(config.timezone).startOf('day')) return { ok: false, message: 'A data já passou.' };
+    if (date.weekday === 7) return { ok: false, message: 'A barbearia não abre aos domingos.' };
+    const busy = await listBusyEvents(date);
+    const slots = buildSlots(date, service.duration, busy);
+    const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
+    saveSession(chatId, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
+    return { ok: true, service: service.name, date: formatDate(date), duration: service.duration, slots: available };
+  }
+
+  if (name === 'selecionar_horario') {
+    const service = serviceById(args.service_id);
+    const start = DateTime.fromISO(args.start, { zone: config.timezone });
+    if (!service || !start.isValid) return { ok: false, message: 'Serviço ou horário inválidos.' };
+    const date = start.startOf('day');
+    const busy = await listBusyEvents(date);
+    const validSlots = buildSlots(date, service.duration, busy).map((slot) => slot.toISO());
+    if (!validSlots.includes(start.toISO())) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
+    return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
+  }
+
+  if (name === 'confirmar_agendamento') {
+    const service = serviceById(session.serviceId);
+    const start = DateTime.fromISO(session.pendingStart || '', { zone: config.timezone });
+    if (!service || !start.isValid) return { ok: false, message: 'Não há um horário pendente para confirmar.' };
+    const busy = await listBusyEvents(start.startOf('day'));
+    const stillAvailable = buildSlots(start.startOf('day'), service.duration, busy).some((slot) => slot.toISO() === start.toISO());
+    if (!stillAvailable) return { ok: false, message: 'Esse horário acabou de ser ocupado. Vou precisar consultar os horários novamente.' };
+    const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId });
+    clearSession(chatId);
+    return { ok: true, service: service.name, date: formatDate(start), time: formatTime(start), eventId: booking.id };
+  }
+
+  return { ok: false, message: 'Ferramenta desconhecida.' };
+}
+
+function systemPrompt(session) {
+  const today = DateTime.now().setZone(config.timezone).toFormat('dd/LL/yyyy');
+  return `Você é o atendente virtual de uma barbearia brasileira. Responda sempre em português do Brasil, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${config.timezone}.
+
+Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
+
+Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda expressões como hoje, amanhã, sexta-feira, de manhã e depois do trabalho; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Só use confirmar_agendamento depois de um sim claro. Nunca invente horários, disponibilidade, preço ou duração. Use /cancelar para cancelar.
+
+Estado atual da conversa: ${JSON.stringify(session)}`;
+}
+
+export async function answerWithAI({ chatId, text, customerName, session }) {
+  if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
+  const client = new OpenAI({ apiKey: config.openaiApiKey });
+  const messages = [
+    { role: 'system', content: systemPrompt(session) },
+    ...(session.history || []).slice(-10),
+    { role: 'user', content: text },
+  ];
+
+  for (let round = 0; round < 4; round += 1) {
+    const response = await client.chat.completions.create({
+      model: config.openaiModel,
+      messages,
+      tools,
+      tool_choice: 'auto',
+      temperature: 0.2,
+      max_tokens: 350,
+    });
+    const message = response.choices[0].message;
+    messages.push(message);
+    if (!message.tool_calls?.length) {
+      const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
+      saveSession(chatId, { ...getSession(chatId), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
+      return reply;
+    }
+    for (const toolCall of message.tool_calls) {
+      let args;
+      try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
+      const result = await executeTool(toolCall.function.name, args, { chatId, customerName, session });
+      messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+      session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
+    }
+  }
+  return 'Estou consultando a agenda. Pode me dizer novamente qual horário prefere?';
+}

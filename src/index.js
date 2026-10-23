@@ -1,0 +1,120 @@
+import { Bot, InlineKeyboard } from 'grammy';
+import { DateTime } from 'luxon';
+import { config } from './config.js';
+import { SERVICES, findService } from './services.js';
+import { getSession, saveSession, clearSession } from './store.js';
+import { parseDate, formatDate, formatTime } from './date.js';
+import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { answerWithAI } from './ai.js';
+
+const bot = new Bot(config.telegramToken);
+const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
+const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
+
+async function welcome(ctx) {
+  clearSession(ctx.chat.id);
+  await ctx.reply(`Olá! Eu sou o assistente da ${config.businessName}.\n\nQual serviço você deseja agendar?`, { reply_markup: serviceKeyboard() });
+}
+
+bot.command('start', welcome);
+bot.command('cancelar', async (ctx) => { clearSession(ctx.chat.id); await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.'); });
+
+bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
+  const service = SERVICES.find((item) => item.id === ctx.match[1]);
+  if (!service) return ctx.answerCallbackQuery({ text: 'Serviço não encontrado.' });
+  saveSession(ctx.chat.id, { step: 'date', serviceId: service.id, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
+  await ctx.answerCallbackQuery();
+  await ctx.editMessageText(`Você escolheu *${service.name}* (${service.duration} min).\n\nPara qual dia?`, { parse_mode: 'Markdown', reply_markup: dateKeyboard() });
+});
+
+async function showSlots(ctx, date) {
+  const session = getSession(ctx.chat.id);
+  const service = SERVICES.find((item) => item.id === session.serviceId);
+  if (!service) return welcome(ctx);
+  if (!date || !date.isValid) return ctx.reply('Não entendi essa data. Use DD/MM ou os botões abaixo.', { reply_markup: dateKeyboard() });
+  if (date < DateTime.now().setZone(config.timezone).startOf('day')) return ctx.reply('Essa data já passou. Escolha outra data.');
+  if (date.weekday === 7) return ctx.reply('A barbearia não abre aos domingos. Escolha outro dia.');
+  const busy = await listBusyEvents(date);
+  const slots = buildSlots(date, service.duration, busy);
+  if (!slots.length) return ctx.reply(`Não encontrei horários livres para ${formatDate(date)}. Tente outra data.`);
+  session.step = 'slot'; session.date = date.toISODate(); saveSession(ctx.chat.id, session);
+  const keyboard = new InlineKeyboard();
+  for (let i = 0; i < slots.length; i += 2) {
+    keyboard.row(...slots.slice(i, i + 2).map((slot) => InlineKeyboard.text(formatTime(slot), `slot:${slot.toISO()}`)));
+  }
+  await ctx.reply(`Horários disponíveis para *${formatDate(date)}*:\n\nEscolha um horário:`, { parse_mode: 'Markdown', reply_markup: keyboard });
+}
+
+bot.callbackQuery(/^date:(.+)$/, async (ctx) => {
+  await ctx.answerCallbackQuery();
+  try { await showSlots(ctx, parseDate(ctx.match[1])); } catch (error) { console.error(error); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+});
+
+bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
+  const session = getSession(ctx.chat.id);
+  const service = SERVICES.find((item) => item.id === session.serviceId);
+  const start = DateTime.fromISO(ctx.match[1], { zone: config.timezone });
+  if (!service || !start.isValid) return welcome(ctx);
+  session.step = 'confirm'; session.start = start.toISO(); saveSession(ctx.chat.id, session);
+  const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
+  await ctx.answerCallbackQuery();
+  await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: R$ ${service.price.toFixed(2).replace('.', ',')}`, { parse_mode: 'Markdown', reply_markup: keyboard });
+});
+
+bot.callbackQuery('confirm:no', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const session = getSession(ctx.chat.id);
+  await showSlots(ctx, DateTime.fromISO(session.date, { zone: config.timezone }));
+});
+
+bot.callbackQuery('confirm:yes', async (ctx) => {
+  const session = getSession(ctx.chat.id);
+  const service = SERVICES.find((item) => item.id === session.serviceId);
+  try {
+    const start = DateTime.fromISO(session.start, { zone: config.timezone });
+    await createBooking({ service, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
+    clearSession(ctx.chat.id);
+    await ctx.answerCallbackQuery();
+    await ctx.reply(`Agendamento confirmado!\n\n${service.name}\n${formatDate(start)} às ${formatTime(start)}\n\nAté lá!`);
+  } catch (error) {
+    console.error(error);
+    await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
+    await ctx.reply('Tive um problema ao gravar na agenda. Verifique a configuração do Google Calendar e tente novamente.');
+  }
+});
+
+bot.on('message:text', async (ctx) => {
+  const text = ctx.message.text.trim();
+  const session = getSession(ctx.chat.id);
+  if (config.openaiApiKey) {
+    try {
+      const reply = await answerWithAI({
+        chatId: ctx.chat.id,
+        text,
+        customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '),
+        session,
+      });
+      return ctx.reply(reply);
+    } catch (error) {
+      console.error('OpenAI error:', error);
+      await ctx.reply('Tive uma instabilidade momentânea. Vou continuar pelo fluxo guiado.');
+    }
+  }
+  if (session.step === 'service') {
+    const service = findService(text);
+    if (service) {
+      saveSession(ctx.chat.id, { ...session, step: 'date', serviceId: service.id, customerName: ctx.from.first_name });
+      return ctx.reply(`Você escolheu ${service.name} (${service.duration} min). Para qual dia?`, { reply_markup: dateKeyboard() });
+    }
+    return welcome(ctx);
+  }
+  if (session.step === 'date') {
+    const date = parseDate(text);
+    if (!date) return ctx.reply('Digite uma data como 25/10 ou use os botões abaixo.', { reply_markup: dateKeyboard() });
+    try { return await showSlots(ctx, date); } catch (error) { console.error(error); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+  }
+  await ctx.reply('Use /start para iniciar um novo agendamento ou /cancelar para sair.');
+});
+
+bot.catch((error) => console.error('Bot error:', error));
+bot.start({ onStart: () => console.log(`${config.businessName} bot iniciado em modo polling.`) });
