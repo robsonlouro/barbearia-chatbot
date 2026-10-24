@@ -5,6 +5,13 @@ export const SERVICES = BUSINESS.catalog.services.map((service) => ({
   duration: service.durationMinutes,
 }));
 
+export function formatCurrency(value) {
+  return new Intl.NumberFormat(BUSINESS.locale, {
+    style: 'currency',
+    currency: BUSINESS.currency,
+  }).format(value);
+}
+
 export function findService(text) {
   const normalized = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return SERVICES.map((service) => ({
