@@ -2,7 +2,7 @@ import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
 import { createServer } from 'node:http';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
-import { SERVICES, findService } from './services.js';
+import { SERVICES, findService, formatCurrency } from './services.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { getAvailableSlots, validateBookingDate, confirmBooking } from './booking.js';
@@ -158,7 +158,7 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   session.step = 'confirm'; session.start = start.toISO(); await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
   await ctx.answerCallbackQuery();
-  await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: R$ ${service.price.toFixed(2).replace('.', ',')}`, { parse_mode: 'Markdown', reply_markup: keyboard });
+  await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: ${formatCurrency(service.price)}`, { parse_mode: 'Markdown', reply_markup: keyboard });
 });
 
 bot.callbackQuery('confirm:no', async (ctx) => {
