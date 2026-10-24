@@ -1,0 +1,38 @@
+{
+  "id": "barbearia-classica",
+  "version": 1,
+  "displayName": "Barbearia Clássica",
+  "locale": "pt-BR",
+  "timezone": "America/Sao_Paulo",
+  "assistant": {
+    "persona": "atendente cordial, objetivo e natural",
+    "instructions": [
+      "Ajude a pessoa a escolher um serviço e encontrar um horário.",
+      "Pergunte apenas pelas informações que ainda faltam.",
+      "Apresente um resumo e peça confirmação explícita antes de agendar."
+    ]
+  },
+  "catalog": {
+    "services": [
+      { "id": "corte", "name": "Corte masculino", "durationMinutes": 45, "price": 40, "aliases": ["corte", "cabelo", "corte masculino"] },
+      { "id": "barba", "name": "Barba", "durationMinutes": 30, "price": 30, "aliases": ["barba", "aparar barba"] },
+      { "id": "corte-barba", "name": "Corte + barba", "durationMinutes": 75, "price": 65, "aliases": ["corte e barba", "corte + barba", "combo"] },
+      { "id": "sobrancelha", "name": "Sobrancelha", "durationMinutes": 15, "price": 15, "aliases": ["sobrancelha", "sobrancelhas"] }
+    ],
+    "products": []
+  },
+  "policies": {
+    "requireCustomerConfirmation": true,
+    "staffApprovalCapabilities": []
+  },
+  "workflow": {
+    "goal": "appointment",
+    "collect": ["service", "date", "time"]
+  },
+  "capabilities": [
+    "availability.check",
+    "appointment.prepare",
+    "appointment.confirm",
+    "human_handoff.request"
+  ]
+}
