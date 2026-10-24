@@ -5,7 +5,7 @@ export function businessIdentity(businessId, channel, externalId) {
   const normalizedChannel = String(channel ?? '').trim().toLowerCase();
   if (!normalizedBusinessId) throw new Error('Identificador do negócio ausente.');
   if (!normalizedChannel) throw new Error('Identificador do canal ausente.');
-  if (externalId === undefined || externalId === null || String(externalId).length === 0) {
+  if (externalId === undefined || externalId === null || String(externalId).trim().length === 0) {
     throw new Error('Identificador do contato ausente.');
   }
   return {
@@ -26,7 +26,7 @@ export function normalizeIdentity(value) {
       if (!identity.businessId) throw new Error('Identificador do negócio ausente.');
     }
     if (!identity.channel) throw new Error('Identificador do canal ausente.');
-    if (!identity.externalId) throw new Error('Identificador do contato ausente.');
+    if (!identity.externalId.trim()) throw new Error('Identificador do contato ausente.');
     return identity;
   }
   // Compatibilidade com chamadas antigas: IDs simples são IDs do Telegram.
