@@ -57,17 +57,17 @@ A identidade da conversa deve incluir ao menos `business_id + channel + external
 
 ### Estado confirmado do projeto nesta atualização
 
-A branch de trabalho contém a base do chatbot de barbearia e alterações de identidade por canal, sessões, agendamento compartilhado, IA e handoff humano. O código atual ainda é específico da barbearia em vários pontos: prompt, catálogo, lógica de agendamento e integrações; a identidade ainda não inclui `business_id`; a chamada do modelo e alguns registros também permanecem acoplados aos formatos atuais.
+A branch de trabalho contém o bot da barbearia, alterações anteriores de identidade por canal, sessões, agendamento compartilhado e handoff humano, além do manuscrito técnico.
 
-Correção recente do handoff Telegram:
+A primeira fatia da configuração multi-negócio foi adicionada:
 
-- `src/handoff.js`: parsers comuns para os comandos administrativos de resposta e retomada.
-- `src/index.js`: usa esses parsers, aceita IDs negativos de grupo/supergrupo e informa ao atendente se a notificação ao cliente falhar depois de retomar a automação.
-- `test/handoff.test.js`: testes do parsing de chats privados e grupos e de entradas inválidas.
+- `businesses/barbearia-classica.v1.json`: definição versionada do negócio atual, com instruções, catálogo, políticas, objetivo e capacidades permitidas.
+- `src/business-config.js`: validação estrutural e carregamento da definição de negócio.
+- `test/business-config.test.js`: cinco testes focados de validação.
 
-Validação realizada nessa alteração: verificação de sintaxe de `src/index.js` e quatro testes isolados do parser passaram. O conjunto completo `npm test` não foi executado nesta sessão. Uma clonagem local não foi possível; a branch foi atualizada pela conexão autenticada do repositório. Não confunda essa limitação com falha do código.
+Os cinco testes focados passaram. O conjunto completo `npm test` não foi executado nesta sessão, pois não há checkout local do repositório. A configuração ainda não está conectada ao fluxo em produção; portanto, esta mudança não altera o comportamento atual do bot.
 
-O PR #1 continua aberto, draft e não mesclado. A migração do Supabase não foi aplicada.
+O livro técnico foi atualizado para explicar os contratos e esta primeira fatia. O PR #1 continua aberto como draft e não mesclado. A migração do Supabase não foi aplicada.
 
 ### Próximos passos, após a revisão da pessoa usuária
 
