@@ -140,6 +140,6 @@ Foi criado `src/business-registry.js` com `createBusinessRegistry({ runtimes, ro
 
 **Limite deliberado:** este registro ainda não é usado pelo `src/index.js`. Não há conta de canal real configurada porque os identificadores de conta que cada adaptador fornecerá ainda precisam ser estabelecidos. O handler continua usando um único runtime; a sessão não inclui `business_id`. Não conecte o registry ao fluxo de mensagens antes de definir e validar a identidade composta e o armazenamento por negócio. Nenhuma migração Supabase foi aplicada.
 
-**Validação local:** cinco testes do registry passaram e `node --check` passou em `src/business-registry.js`. A CI da cabeça atual deve ser conferida antes de declarar validação completa.
+**Validação:** cinco testes do registry passaram localmente e `node --check` passou em `src/business-registry.js`. Os dois checks do GitHub Actions passaram no commit `f1329ee` (35 testes, nenhum falho). Consulte a cabeça atual ao retomar.
 
 **Próxima etapa:** projetar a identidade `business_id + channel + external_user_id` e adaptar o contrato do store com compatibilidade local e testes. Preparar uma proposta de migração Supabase, sem aplicá-la. Só então ligar o registry à composição dos handlers e configurar IDs reais de canal.
