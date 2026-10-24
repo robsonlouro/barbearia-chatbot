@@ -1,0 +1,51 @@
+import { DateTime } from 'luxon';
+
+export function createBookingService({ runtime, calendar }) {
+  if (!runtime?.businessId) throw new Error('BusinessRuntime ausente.');
+  for (const method of ['listBusyEvents', 'buildSlots', 'createBooking']) {
+    if (typeof calendar?.[method] !== 'function') throw new Error('Adaptador de calendário inválido: ' + method);
+  }
+
+  function findServiceById(serviceId) {
+    return runtime.findServiceById(serviceId);
+  }
+
+  function validateBookingDate(date) {
+    if (!date?.isValid) return 'Não entendi essa data. Escolha uma data válida.';
+    if (date < DateTime.now().setZone(runtime.timezone).startOf('day')) return 'Essa data já passou. Escolha outra data.';
+    if (runtime.isClosedWeekday(date.weekday)) return runtime.business.messages.closedDay;
+    return null;
+  }
+
+  async function getAvailableSlots({ serviceId, date }) {
+    const service = findServiceById(serviceId);
+    if (!service) throw new Error('Serviço não encontrado.');
+    const dateError = validateBookingDate(date);
+    if (dateError) throw new Error(dateError);
+    const busyEvents = await calendar.listBusyEvents(date, runtime);
+    const slots = calendar.buildSlots(date, service.duration, busyEvents, runtime);
+    return { service, date, slots };
+  }
+
+  async function isSlotAvailable({ serviceId, start }) {
+    const service = findServiceById(serviceId);
+    if (!service || !start?.isValid) return false;
+    const date = start.startOf('day');
+    if (validateBookingDate(date)) return false;
+    const busyEvents = await calendar.listBusyEvents(date, runtime);
+    return calendar.buildSlots(date, service.duration, busyEvents, runtime)
+      .some((slot) => slot.toISO() === start.toISO());
+  }
+
+  async function confirmBooking({ serviceId, start, customerName, chatId }) {
+    const service = findServiceById(serviceId);
+    if (!service || !start?.isValid) throw new Error('Serviço ou horário inválido.');
+    if (!(await isSlotAvailable({ serviceId, start }))) {
+      throw new Error('Esse horário não está mais disponível. Consulte os horários novamente.');
+    }
+    const booking = await calendar.createBooking({ service, start, customerName, chatId }, runtime);
+    return { booking, service, start };
+  }
+
+  return Object.freeze({ findServiceById, validateBookingDate, getAvailableSlots, isSlotAvailable, confirmBooking });
+}
