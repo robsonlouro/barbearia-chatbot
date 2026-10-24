@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { SERVICES, findService } from './services.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { getAvailableSlots, validateBookingDate, confirmBooking } from './booking.js';
 import { answerWithAI } from './ai.js';
 import { telegramIdentity } from './identity.js';
 
@@ -35,10 +35,9 @@ async function showSlots(ctx, date) {
   const service = SERVICES.find((item) => item.id === session.serviceId);
   if (!service) return welcome(ctx);
   if (!date || !date.isValid) return ctx.reply('Não entendi essa data. Use DD/MM ou os botões abaixo.', { reply_markup: dateKeyboard() });
-  if (date < DateTime.now().setZone(config.timezone).startOf('day')) return ctx.reply('Essa data já passou. Escolha outra data.');
-  if (date.weekday === 7) return ctx.reply('A barbearia não abre aos domingos. Escolha outro dia.');
-  const busy = await listBusyEvents(date);
-  const slots = buildSlots(date, service.duration, busy);
+  const dateError = validateBookingDate(date);
+  if (dateError) return ctx.reply(dateError);
+  const { slots } = await getAvailableSlots({ serviceId: service.id, date });
   if (!slots.length) return ctx.reply(`Não encontrei horários livres para ${formatDate(date)}. Tente outra data.`);
   session.step = 'slot'; session.date = date.toISODate(); await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard();
