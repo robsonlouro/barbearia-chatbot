@@ -93,3 +93,27 @@ A ordem pode mudar com evidências de código ou testes. Explique a razão, mant
 4. Se a arquitetura ainda estiver em revisão, limite-se a análise e documentação. Se a pessoa usuária aprovar a implementação, avance em passos revisáveis.
 5. Não substitua trabalho existente nem descarte alterações sem autorização.
 6. Ao concluir, resuma arquivos alterados, validações executadas, limitações e o próximo passo proposto. Atualize este prompt e o livro técnico quando o caminho, decisões ou estado do projeto mudarem.
+
+### Atualização de estado — 24 de outubro de 2026
+
+Esta seção complementa e substitui os limites e próximos passos descritos no estado anterior acima:
+
+- `src/ai.js` constrói as ferramentas de disponibilidade e agendamento a partir do runtime fornecido. O helper que autoriza confirmação explícita corrige acentos e está coberto por teste.
+- `src/date.js`, `src/booking-service.js`, `src/booking.js` e `src/calendar.js` aceitam contexto de negócio para datas, catálogo, agenda e criação de reserva, mantendo fachadas padrão para compatibilidade.
+- `src/index.js` passa `defaultBusinessRuntime` explicitamente no fluxo guiado do Telegram e na chamada da IA. Isso organiza a composição e evita misturar configurações dentro do fluxo, mas ainda seleciona apenas um negócio por processo.
+- `test/booking-runtime.test.js` cobre dois runtimes isolados usando calendário falso; `test/ai-confirmation.test.js` cobre confirmações claras e rejeita horários isolados e respostas ambíguas.
+
+Na revisão da última gravação foram corrigidos escapes literais que deixavam `src/ai.js` inválido e impediam a normalização correta de acentos e quebras de linha do prompt. O fuso do runtime também foi aplicado ao confirmar um agendamento no handler guiado.
+
+**Limitações ainda abertas:** não há roteamento de conta Telegram/Instagram para runtime por negócio; a chave e o schema de sessão não incluem `business_id`; o calendário usa credenciais e ID globais; Instagram e web chat ainda não foram implementados; o SDK OpenAI continua direto no módulo de IA; e as substituições antigas por variáveis de ambiente permanecem para compatibilidade.
+
+**Validação:** o teste `test/ai-confirmation.test.js` foi adicionado e o GitHub Actions iniciou para o commit `8f1dd67`. As atualizações posteriores da documentação podem disparar outra execução; consultar o status mais recente antes de afirmar que toda a branch passou. Testes locais completos não foram executados neste ambiente. PR #1 continua aberto como draft, sem merge. A migração do Supabase não foi aplicada.
+
+### Próximos passos revisados
+
+1. Confirmar o resultado da CI na cabeça atual da branch e corrigir eventuais falhas.
+2. Extrair testes de composição para os handlers sem chamar Telegram, Google Calendar ou OpenAI.
+3. Definir o mapeamento de contas de canal para negócios e então implementar identidade e persistência com `business_id`, preparando a migração sem aplicá-la.
+4. Injetar integração de calendário por negócio e cobrir os adaptadores com testes.
+5. Definir uma porta agnóstica de modelo e implementar Instagram por meio de adaptador; considerar web chat quando houver necessidade concreta.
+6. Atualizar livro e prompt com evidências de cada fatia.
