@@ -7,7 +7,7 @@ function timezoneFor(runtime) {
 }
 
 export function parseDate(text, runtime = defaultBusinessRuntime) {
-  const value = text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim();
+  const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const timezone = timezoneFor(runtime);
   const now = DateTime.now().setZone(timezone).startOf('day');
   if (value === 'hoje') return now;
@@ -19,14 +19,14 @@ export function parseDate(text, runtime = defaultBusinessRuntime) {
     quinta: 4, 'quinta-feira': 4, qui: 4, sexta: 5, 'sexta-feira': 5, sex: 5,
     sabado: 6, 'sabado-feira': 6, sab: 6,
   };
-  const weekdayText = value.replace(/^(na|no|em)\\s+/, '').replace(/\\s+(feira|feiras)$/, '');
+  const weekdayText = value.replace(/^(na|no|em)\s+/, '').replace(/\s+(feira|feiras)$/, '');
   const weekday = weekdayNames[weekdayText];
   if (weekday) {
     const daysAhead = (weekday - now.weekday + 7) % 7 || 7;
     return now.plus({ days: daysAhead });
   }
 
-  const match = value.match(/^(\\d{1,2})[\\/-](\\d{1,2})(?:[\\/-](\\d{2,4}))?$/);
+  const match = value.match(/^(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?$/);
   if (!match) return null;
   let year = match[3] ? Number(match[3]) : now.year;
   if (year < 100) year += 2000;
