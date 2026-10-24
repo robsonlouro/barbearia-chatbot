@@ -8,6 +8,7 @@ import { parseDate, formatDate, formatTime } from './date.js';
 import { getAvailableSlots, validateBookingDate, confirmBooking } from './booking.js';
 import { answerWithAI } from './ai.js';
 import { telegramIdentity } from './identity.js';
+import { parseReplyCommand, parseResumeCommand } from './handoff.js';
 
 const bot = new Bot(config.telegramToken);
 const identityFor = (ctx) => telegramIdentity(ctx.chat.id);
@@ -70,9 +71,10 @@ bot.command('cancelar', async (ctx) => {
 
 // Comandos administrativos: os IDs autorizados ficam em TELEGRAM_HANDOFF_ADMIN_IDS.
 bot.command('responder', async (ctx) => {
-  if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
+  const parsed = parseReplyCommand(ctx.match);
   const match = String(ctx.match || '').trim().match(/^(\d+)\s+([\s\S]+)$/);
-  if (!match) return ctx.reply('Uso: /responder CHAT_ID mensagem');
+  if (!parsed) return ctx.reply('Uso: /responder CHAT_ID mensagem');
+  const { chatId, message } = parsed;
   const [, chatId, message] = match;
   const identity = telegramIdentity(chatId);
   const session = await getSession(identity);
@@ -90,7 +92,7 @@ bot.command('responder', async (ctx) => {
   }
 });
 
-bot.command('retomar', async (ctx) => {
+  const chatId = parseResumeCommand(ctx.match);
   if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
   const chatId = String(ctx.match || '').trim().match(/^(\d+)$/)?.[1];
   if (!chatId) return ctx.reply('Uso: /retomar CHAT_ID');
@@ -99,7 +101,13 @@ bot.command('retomar', async (ctx) => {
   if (!activeHandoff(session)) return ctx.reply('Esse chat não está em atendimento humano ativo.');
   const { handoff, ...rest } = session;
   await saveSession(identity, { ...rest, handoff: { active: false, endedAt: new Date().toISOString() } });
-  await bot.api.sendMessage(chatId, 'O atendimento automático foi retomado. Você pode continuar por aqui ou digitar /start para iniciar um novo agendamento.');
+  try {
+    await bot.api.sendMessage(chatId, 'O atendimento automático foi retomado. Você pode continuar por aqui ou digitar /start para iniciar um novo agendamento.');
+    await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
+  } catch (error) {
+    console.error('Falha ao avisar cliente sobre retomada:', error);
+    await ctx.reply(`Atendimento retomado no chat ${chatId}, mas não consegui avisar o cliente.`);
+  }
   await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
 });
 
