@@ -59,6 +59,8 @@ export function validateBusinessConfig(value) {
   }
   addStringIssue(issues, value, 'displayName', 'displayName');
   addStringIssue(issues, value, 'locale', 'locale');
+  addStringIssue(issues, value, 'currency', 'currency');
+  if (!/^[A-Z]{3}$/.test(value.currency || '')) issues.push('currency deve ser um código de três letras maiúsculas.');
   addStringIssue(issues, value, 'timezone', 'timezone');
   if (isNonEmptyString(value.timezone)) {
     try { new Intl.DateTimeFormat('en', { timeZone: value.timezone }); }
@@ -83,6 +85,10 @@ export function validateBusinessConfig(value) {
         new Set(value.schedule.closedWeekdays).size !== value.schedule.closedWeekdays.length) {
       issues.push('schedule.closedWeekdays deve conter dias da semana únicos entre 1 e 7.');
     }
+  }
+
+  if (!isRecord(value.messages) || !isNonEmptyString(value.messages.closedDay)) {
+    issues.push('messages.closedDay deve ser um texto não vazio.');
   }
 
   if (!isRecord(value.assistant)) {
