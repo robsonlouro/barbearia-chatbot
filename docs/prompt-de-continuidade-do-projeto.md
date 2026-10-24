@@ -131,3 +131,15 @@ Para continuar a migração gradual e preparar testes de composição, o fluxo d
 **Validação local desta etapa:** os cinco testes de `test/handoff-service.test.js` passaram; `node --check` passou para `src/index.js` e `src/handoff-service.js`. Os dois checks do GitHub Actions passaram no commit `4b8c850` (30 testes, nenhum falho). Confira a cabeça atual ao retomar; nenhuma migração foi aplicada e o PR #1 continua draft.
 
 **Próxima fatia sugerida:** desenhar e validar o registro que associa conta de canal a negócio (`channel + channel_account_id → business_id`) antes de implementar roteamento. Esse contrato é pré-requisito para adicionar Instagram e chat web com isolamento de sessões; a migração de banco deve ser preparada e testada, mas não aplicada sem nova decisão.
+
+### Atualização de estado — registro de roteamento
+
+Foi criado `src/business-registry.js` com `createBusinessRegistry({ runtimes, routeConfig })`. A definição recebe versão e rotas que associam `channel + channelAccountId` a `businessId`; as rotas não carregam credenciais. Telegram, Instagram e web são reconhecidos. IDs duplicados, canais inválidos e referências a runtime inexistente são rejeitados. Conta desconhecida retorna `null` sem fallback para o negócio padrão.
+
+`test/business-registry.test.js` cobre resolução por conta, isolamento de barbearia/pizzaria, rota web futura, falta de fallback, duplicidade, referências inválidas e imutabilidade da lista de rotas.
+
+**Limite deliberado:** este registro ainda não é usado pelo `src/index.js`. Não há conta de canal real configurada porque os identificadores de conta que cada adaptador fornecerá ainda precisam ser estabelecidos. O handler continua usando um único runtime; a sessão não inclui `business_id`. Não conecte o registry ao fluxo de mensagens antes de definir e validar a identidade composta e o armazenamento por negócio. Nenhuma migração Supabase foi aplicada.
+
+**Validação local:** cinco testes do registry passaram e `node --check` passou em `src/business-registry.js`. A CI da cabeça atual deve ser conferida antes de declarar validação completa.
+
+**Próxima etapa:** projetar a identidade `business_id + channel + external_user_id` e adaptar o contrato do store com compatibilidade local e testes. Preparar uma proposta de migração Supabase, sem aplicá-la. Só então ligar o registry à composição dos handlers e configurar IDs reais de canal.
