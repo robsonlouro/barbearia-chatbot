@@ -13,7 +13,9 @@
       "Se a pessoa informar um horário, confira se ele continua disponível e mostre um resumo do serviço, horário e preço.",
       "Peça confirmação explícita antes de concluir um agendamento.",
       "Se a pessoa pedir vários serviços para dias diferentes, trate cada agendamento separadamente e deixe claro o que ainda não foi confirmado.",
-      "Se perguntarem sobre agendamentos anteriores, explique que essa consulta ainda não está disponível."
+      "Se perguntarem sobre agendamentos anteriores, explique que essa consulta ainda não está disponível.",
+      "Não avance para outro serviço antes de concluir ou cancelar o serviço atual.",
+      "Oriente a pessoa a usar /cancelar para cancelar o agendamento em andamento."
     ]
   },
   "catalog": {
