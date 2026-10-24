@@ -107,7 +107,7 @@ Na revisão da última gravação foram corrigidos escapes literais que deixavam
 
 **Limitações ainda abertas:** não há roteamento de conta Telegram/Instagram para runtime por negócio; a chave e o schema de sessão não incluem `business_id`; o calendário usa credenciais e ID globais; Instagram e web chat ainda não foram implementados; o SDK OpenAI continua direto no módulo de IA; e as substituições antigas por variáveis de ambiente permanecem para compatibilidade.
 
-**Validação:** `node --check` passou localmente para os módulos alterados; `node --test test/ai-confirmation.test.js` passou com 2 casos. A suíte completa não foi executada localmente porque as dependências não estão instaladas. A primeira CI falhou por variável obrigatória ausente no novo teste; após extrair a regra para `src/confirmation.js`, os dois checks passaram no commit `6f98d69` (24 testes). Atualizações posteriores podem disparar nova execução; confira a cabeça atual ao retomar. PR #1 continua aberto como draft, sem merge. A migração do Supabase não foi aplicada.
+**Validação:** `node --check` passou localmente para os módulos alterados; `node --test test/ai-confirmation.test.js` passou com 2 casos. A suíte completa não foi executada localmente porque as dependências não estão instaladas. A primeira CI falhou por variável obrigatória ausente no novo teste; após extrair a regra para `src/confirmation.js`, os dois checks passaram no commit `6f98d69` (25 testes). Atualizações posteriores podem disparar nova execução; confira a cabeça atual ao retomar. PR #1 continua aberto como draft, sem merge. A migração do Supabase não foi aplicada.
 
 ### Próximos passos revisados
 
