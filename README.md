@@ -18,7 +18,17 @@ npm install
 npm start
 ```
 
-Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conversa natural, preencha `OPENAI_API_KEY`; o modelo padrão é `gpt-4o-mini`, econômico e suficiente para extração de serviço/data/horário e uso de ferramentas. O modelo pode ser trocado por `OPENAI_MODEL` sem alterar o código.\n\n## Atendimento humano no Telegram\n\nConfigure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes autorizados, separados por vírgula. Sem essa variável, o pedido de atendimento humano não será ativado. O atendente precisa iniciar uma conversa privada com o bot antes de receber notificações.\n\n- Cliente: envie `/humano` para pausar as respostas automáticas e pedir atendimento humano.\n- Atendente: o bot envia uma notificação com o Chat ID do cliente. Responda usando `/responder CHAT_ID mensagem`.\n- Atendente: use `/retomar CHAT_ID` para encerrar o handoff e liberar novamente o assistente automático.\n\nO estado de handoff é salvo junto à sessão no Supabase ou no armazenamento local. Enquanto estiver ativo, as mensagens do cliente são encaminhadas aos atendentes configurados e não passam pela IA. Proteja os IDs administrativos como credenciais de acesso.
+Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conversa natural, preencha `OPENAI_API_KEY`; o modelo padrão é `gpt-4o-mini`, econômico e suficiente para extração de serviço/data/horário e uso de ferramentas. O modelo pode ser trocado por `OPENAI_MODEL` sem alterar o código.
+
+## Atendimento humano no Telegram
+
+Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes autorizados, separados por vírgula. Sem essa variável, o pedido de atendimento humano não será ativado. O atendente precisa iniciar uma conversa privada com o bot antes de receber notificações.
+
+- Cliente: envie `/humano` para pausar as respostas automáticas e pedir atendimento humano.
+- Atendente: o bot envia uma notificação com o Chat ID do cliente. Responda usando `/responder CHAT_ID mensagem`.
+- Atendente: use `/retomar CHAT_ID` para encerrar o handoff e liberar novamente o assistente automático.
+
+O estado de handoff é salvo junto à sessão no Supabase ou no armazenamento local. Enquanto estiver ativo, as mensagens do cliente são encaminhadas aos atendentes configurados e não passam pela IA. Proteja os IDs administrativos como credenciais de acesso.
 
 Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. A integração direta via Service Account continua disponível como alternativa.
 
