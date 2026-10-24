@@ -11,7 +11,7 @@ export function findServiceById(serviceId) {
 export function validateBookingDate(date) {
   if (!date?.isValid) return 'Não entendi essa data. Escolha uma data válida.';
   if (date < DateTime.now().setZone(config.timezone).startOf('day')) return 'Essa data já passou. Escolha outra data.';
-  if (BUSINESS.schedule.closedWeekdays.includes(date.weekday)) return 'Esse negócio não atende nesse dia. Escolha outro dia.';
+  if (BUSINESS.schedule.closedWeekdays.includes(date.weekday)) return BUSINESS.messages.closedDay;
   return null;
 }
 
