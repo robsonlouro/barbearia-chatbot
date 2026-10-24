@@ -51,8 +51,12 @@ const tools = [
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente do Telegram'; }
+function isExplicitConfirmation(text) {
+  const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
+}
 
-async function executeTool(name, args, { chatId, customerName, session }) {
+async function executeTool(name, args, { chatId, customerName, session, userText }) {
   if (name === 'consultar_horarios') {
     const service = serviceById(args.service_id);
     const date = parseDate(args.date);
@@ -63,7 +67,7 @@ async function executeTool(name, args, { chatId, customerName, session }) {
     const slots = buildSlots(date, service.duration, busy);
     const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
     saveSession(chatId, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
-    return { ok: true, service: service.name, date: formatDate(date), duration: service.duration, slots: available };
+    return { ok: true, service: service.name, date: formatDate(date), resolvedDate: date.toISODate(), duration: service.duration, slots: available };
   }
 
   if (name === 'selecionar_horario') {
@@ -79,6 +83,7 @@ async function executeTool(name, args, { chatId, customerName, session }) {
   }
 
   if (name === 'confirmar_agendamento') {
+    if (!isExplicitConfirmation(userText)) return { ok: false, message: 'A confirmação precisa ser explícita. Mostre o resumo e pergunte se o cliente confirma.' };
     const service = serviceById(session.serviceId);
     const start = DateTime.fromISO(session.pendingStart || '', { zone: config.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Não há um horário pendente para confirmar.' };
@@ -99,7 +104,7 @@ function systemPrompt(session) {
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
-Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Só use confirmar_agendamento depois de um sim claro. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem por agendamentos anteriores, explique que essa consulta ainda não está disponível em vez de inventar uma resposta. Use /cancelar para cancelar.
+Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem por agendamentos anteriores, explique que essa consulta ainda não está disponível em vez de inventar uma resposta. Use /cancelar para cancelar.
 
 Estado atual da conversa: ${JSON.stringify(session)}`;
 }
@@ -132,7 +137,7 @@ export async function answerWithAI({ chatId, text, customerName, session }) {
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { chatId, customerName, session });
+      const result = await executeTool(toolCall.function.name, args, { chatId, customerName, session, userText: text });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
