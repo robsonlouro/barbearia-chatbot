@@ -6,7 +6,7 @@
 >
 > Este documento é uma síntese técnica da conversa e das decisões tomadas, não uma transcrição literal. Os capítulos serão ampliados ao longo do desenvolvimento.
 
-**Estado:** proposta arquitetural em revisão; nenhuma mudança de código decorrente desta proposta foi iniciada.  
+**Estado:** baseline arquitetural em implementação incremental; o runtime da barbearia já lê a configuração versionada. Ainda não há roteamento multi-negócio.  
 **Data de abertura:** 24 de outubro de 2026.
 
 ## Sumário provisório
@@ -349,19 +349,29 @@ O identificador de ação pendente impede que uma confirmação de uma reserva s
 
 ### 11.7 Ordem da migração
 
-A primeira fatia de implementação deve adicionar uma definição da barbearia e sua validação, mantendo o fluxo atual como comportamento de referência. Depois moveremos o catálogo e as regras para essa configuração, sempre com testes de regressão. Em seguida, introduziremos envelopes e capacidades por trás dos handlers atuais. A abstração do modelo e o novo canal serão etapas independentes, para que cada mudança possa ser verificada sem uma reescrita total.
+A primeira fatia adicionou a definição e a validação da barbearia. A fatia seguinte conectou catálogo, agenda e prompt à configuração, preservando os contratos usados pelos handlers atuais. O próximo marco é validar o fluxo completo no checkout do repositório e então introduzir contexto de negócio e roteamento isoladamente. A abstração do provedor de modelo e o segundo canal continuam como etapas independentes.
 
 Nenhuma migração de banco será aplicada como parte desse trabalho. A necessidade de atualizar o schema multi-tenant será documentada e validada antes de qualquer aplicação.
 
+### 11.8 Primeira fatia implementada: definição e validação
 
-### 11.8 Primeira fatia implementada: configuração da barbearia
+- `businesses/barbearia-classica.v1.json` registra identidade, idioma, moeda, fuso, horário, catálogo, instruções, políticas, objetivo e capacidades.
+- `src/business-config.js` valida campos, horários, catálogo, capacidades e a consistência entre objetivo, capacidades e dados.
+- `test/business-config.test.js` cobre configurações válidas e inválidas.
 
-A primeira mudança segue o desenho em duas partes, sem ligar a configuração nova aos handlers existentes ainda:
+### 11.9 Configuração conectada ao runtime
 
-- `businesses/barbearia-classica.v1.json` registra a identidade, o fuso, as instruções, o catálogo atual, as políticas, o objetivo e as capacidades permitidas.
-- `src/business-config.js` valida os campos e carrega um arquivo apenas quando a configuração está válida. Também rejeita IDs duplicados no catálogo, fusos inválidos, durações inválidas e capacidades fora da lista suportada. Confere ainda se o objetivo do fluxo (agendamento ou pedido) tem capacidades necessárias e catálogo correspondente.
-- `test/business-config.test.js` verifica configuração válida, duplicação, capacidade inválida, dados malformados e JSON inválido.
+A segunda fatia passou a usar a configuração em execução:
 
-**Por que ainda não conectamos a configuração ao fluxo?** Primeiro queremos verificar o contrato isoladamente. Isso permite distinguir “o formato é válido” de “o bot usa o formato corretamente”. A próxima etapa é substituir a origem global de serviços e dados comerciais pela configuração carregada, mantendo o mesmo comportamento observável e adicionando testes de regressão.
+- `src/business.js` carrega o arquivo indicado por `BUSINESS_CONFIG_PATH`, ou a definição da barbearia por padrão.
+- `src/config.js` usa os dados do negócio como valores padrão para nome, fuso e horário. As variáveis de ambiente antigas continuam tendo precedência, como compatibilidade temporária.
+- `src/services.js` deriva o catálogo ativo da configuração e mantém o campo `duration` esperado pelos handlers. A moeda e o idioma também controlam a formatação de preço.
+- `src/booking.js` lê dias fechados e a mensagem correspondente da configuração.
+- `src/ai.js` constrói persona, instruções, catálogo e objetivo a partir da configuração. As ferramentas oferecidas ao modelo são filtradas pelas capacidades do negócio e verificadas novamente antes da execução.
+- `src/index.js` usa a moeda configurada no resumo do agendamento.
+- `.env.example` e `README.md` documentam como selecionar a configuração.
 
-**Validação realizada:** os seis testes focados de `test/business-config.test.js` passaram com Node.js. O conjunto completo `npm test` ainda não foi executado, pois o repositório não está disponível como checkout local nesta sessão. A configuração ainda não altera o comportamento do bot.
+Esta etapa ainda executa **um negócio por processo**. O estado da sessão ainda não recebe `business_id`, o roteamento de contas de canal ainda não existe, e `src/ai.js` ainda usa o SDK OpenAI diretamente. O cadastro de capacidades também é uma lista permitida para a barbearia, não o registro final de executores. Capacidades de pedidos ainda não estão habilitadas.
+
+**Validação realizada:** 18 testes focados passaram: configuração do negócio, catálogo e identidade por canal, além dos parsers de handoff. Também passaram verificações de sintaxe em `src/config.js`, `src/booking.js`, `src/calendar.js`, `src/ai.js` e `src/index.js`. Essa validação usou cópias dos arquivos atuais do branch em um diretório de verificação porque não há checkout local; o conjunto completo `npm test` ainda precisa rodar no repositório com suas dependências.
+
