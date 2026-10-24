@@ -36,9 +36,15 @@ Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como W
 
 Crie um projeto gratuito no Supabase, abra o SQL Editor e execute `supabase/schema.sql`. No Render, configure `SUPABASE_URL` com a URL do projeto e `SUPABASE_SERVICE_ROLE_KEY` com a chave secreta `service_role`. Essa chave deve ficar somente nas variáveis protegidas do Render. Com essas variáveis, as sessões passam a ser persistidas no Supabase e cada agendamento confirmado é registrado na tabela `appointments`.
 
+## Configuração do negócio
+
+O negócio ativo é definido em `businesses/barbearia-classica.v1.json`. Essa configuração contém o nome, idioma, fuso, horário de funcionamento, catálogo de serviços, instruções do assistente, políticas e capacidades disponíveis. O arquivo é validado durante a inicialização.
+
+Use `BUSINESS_CONFIG_PATH` para selecionar outro arquivo de negócio. Nesta etapa o processo carrega um único negócio; o roteamento multi-negócio por conta do canal ainda será implementado. As variáveis antigas `BUSINESS_NAME`, `TIMEZONE`, `OPENING_TIME`, `CLOSING_TIME` e `SLOT_INTERVAL_MINUTES` continuam como substituições temporárias para manter compatibilidade com implantações existentes.
+
 ## Personalização
 
-- Serviços, duração, preço e aliases: `src/services.js`
+- Serviços, duração, preço e aliases: `businesses/barbearia-classica.v1.json`
 - Horário comercial e fuso: `.env`
 - Sessões temporárias: `.data/sessions.json`
 - Assistente e ferramentas seguras da OpenAI: `src/ai.js`
