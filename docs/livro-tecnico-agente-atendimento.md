@@ -455,4 +455,4 @@ Cinco testes em `test/business-registry.test.js` cobrem resolução para barbear
 
 Este é apenas o componente de resolução. `src/index.js` ainda inicializa um único `defaultBusinessRuntime`, e a sessão continua identificada por canal e usuário externo. O próximo passo de segurança é definir e testar a identidade composta `businessId + channel + externalUserId` em toda leitura e gravação de sessão. Só depois o handler poderá usar a resolução por conta de canal. A migração Supabase deve ser preparada com compatibilidade e testes, mas permanece sem aplicação.
 
-**Validação desta fatia:** os cinco testes do registro passaram localmente e `node --check` passou para `src/business-registry.js`. A CI do commit de implementação está sendo verificada; o resultado será atualizado aqui antes de declarar a etapa concluída.
+**Validação desta fatia:** os cinco testes do registro passaram localmente e `node --check` passou para `src/business-registry.js`. Os dois checks do GitHub Actions passaram no commit `f1329ee`; a suíte completa teve 35 testes aprovados e nenhum falho.
