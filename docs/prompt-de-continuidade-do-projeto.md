@@ -63,9 +63,9 @@ A primeira fatia da configuração multi-negócio foi adicionada:
 
 - `businesses/barbearia-classica.v1.json`: definição versionada do negócio atual, com instruções, catálogo, políticas, objetivo e capacidades permitidas.
 - `src/business-config.js`: validação estrutural e carregamento da definição de negócio.
-- `test/business-config.test.js`: cinco testes focados de validação.
+- `test/business-config.test.js`: seis testes focados de validação.
 
-Os cinco testes focados passaram. O conjunto completo `npm test` não foi executado nesta sessão, pois não há checkout local do repositório. A configuração ainda não está conectada ao fluxo em produção; portanto, esta mudança não altera o comportamento atual do bot.
+Os seis testes focados passaram. A validação também verifica se o objetivo de negócio declara as capacidades necessárias e possui o tipo de catálogo correspondente. O conjunto completo `npm test` não foi executado nesta sessão, pois não há checkout local do repositório. A configuração ainda não está conectada ao fluxo em produção; portanto, esta mudança não altera o comportamento atual do bot.
 
 O livro técnico foi atualizado para explicar os contratos e esta primeira fatia. O PR #1 continua aberto como draft e não mesclado. A migração do Supabase não foi aplicada.
 
