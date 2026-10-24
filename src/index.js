@@ -9,7 +9,7 @@ import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 
 import { answerWithAI } from './ai.js';
-import { telegramIdentity } from './identity.js';
+import { businessIdentity } from './identity.js';
 import { parseReplyCommand, parseResumeCommand } from './handoff.js';
 import { createHandoffService, isHandoffActive } from './handoff-service.js';
 
@@ -23,7 +23,7 @@ const bookingService = createBookingService({
     createBooking: (booking, runtime) => createBooking(booking, runtime),
   },
 });
-const identityFor = (ctx) => telegramIdentity(ctx.chat.id);
+const identityFor = (ctx) => businessIdentity(businessRuntime.businessId, 'telegram', ctx.chat.id);
 const serviceKeyboard = () => new InlineKeyboard(businessRuntime.services.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
 const isAdmin = (ctx) => config.handoffAdminIds.includes(String(ctx.from?.id));
@@ -89,7 +89,7 @@ bot.command('responder', async (ctx) => {
   const parsed = parseReplyCommand(ctx.match);
   if (!parsed) return ctx.reply('Uso: /responder CHAT_ID mensagem');
   const { chatId, message } = parsed;
-  const identity = telegramIdentity(chatId);
+  const identity = businessIdentity(businessRuntime.businessId, 'telegram', chatId);
   try {
     const result = await handoffService.reply({ identity, chatId, message });
     if (result.status === 'inactive') return ctx.reply('Esse chat não está em atendimento humano ativo.');
@@ -104,7 +104,7 @@ bot.command('retomar', async (ctx) => {
   if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
   const chatId = parseResumeCommand(ctx.match);
   if (!chatId) return ctx.reply('Uso: /retomar CHAT_ID');
-  const identity = telegramIdentity(chatId);
+  const identity = businessIdentity(businessRuntime.businessId, 'telegram', chatId);
   const result = await handoffService.resume({
     identity,
     chatId,
