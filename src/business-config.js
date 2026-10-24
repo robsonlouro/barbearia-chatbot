@@ -4,8 +4,6 @@ const supportedCapabilities = new Set([
   'availability.check',
   'appointment.prepare',
   'appointment.confirm',
-  'order.prepare',
-  'order.confirm',
   'human_handoff.request',
 ]);
 
@@ -65,6 +63,26 @@ export function validateBusinessConfig(value) {
   if (isNonEmptyString(value.timezone)) {
     try { new Intl.DateTimeFormat('en', { timeZone: value.timezone }); }
     catch { issues.push('timezone não é um fuso horário reconhecido.'); }
+  }
+  if (!isRecord(value.schedule)) {
+    issues.push('schedule deve ser um objeto.');
+  } else {
+    const timePattern = /^(?:[01]\\d|2[0-3]):[0-5]\\d$/;
+    if (!timePattern.test(value.schedule.openingTime || '')) issues.push('schedule.openingTime deve usar HH:mm.');
+    if (!timePattern.test(value.schedule.closingTime || '')) issues.push('schedule.closingTime deve usar HH:mm.');
+    if (timePattern.test(value.schedule.openingTime || '') &&
+        timePattern.test(value.schedule.closingTime || '') &&
+        value.schedule.openingTime >= value.schedule.closingTime) {
+      issues.push('schedule.closingTime deve ser posterior a schedule.openingTime.');
+    }
+    if (!Number.isInteger(value.schedule.slotIntervalMinutes) || value.schedule.slotIntervalMinutes <= 0) {
+      issues.push('schedule.slotIntervalMinutes deve ser um inteiro maior que zero.');
+    }
+    if (!Array.isArray(value.schedule.closedWeekdays) ||
+        value.schedule.closedWeekdays.some((day) => !Number.isInteger(day) || day < 1 || day > 7) ||
+        new Set(value.schedule.closedWeekdays).size !== value.schedule.closedWeekdays.length) {
+      issues.push('schedule.closedWeekdays deve conter dias da semana únicos entre 1 e 7.');
+    }
   }
 
   if (!isRecord(value.assistant)) {
