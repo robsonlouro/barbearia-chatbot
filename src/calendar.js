@@ -74,7 +74,7 @@ export async function createBooking({ service, start, customerName, chatId }, ru
       start: start.toISO(),
       end: end.toISO(),
     });
-    await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: booking.id });
+    await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: booking.id });
     return booking;
   }
   const calendar = getCalendar();
@@ -87,6 +87,6 @@ export async function createBooking({ service, start, customerName, chatId }, ru
       end: { dateTime: end.toISO(), timeZone: runtime.timezone },
     },
   });
-  await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: response.data.id });
+  await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: response.data.id });
   return { id: response.data.id, htmlLink: response.data.htmlLink };
 }
