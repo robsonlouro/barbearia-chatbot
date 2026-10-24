@@ -37,7 +37,8 @@ export async function getSession(value) {
   const data = readLocal();
   const key = identityKey(identity);
   const legacySession = legacyLocalKeys(identity).map((legacyKey) => data[legacyKey]).find(Boolean);
-  return data[key] || legacySession || { step: 'service', businessId: identity.businessId };
+  const session = data[key] || legacySession;
+  return session ? { ...session, businessId: identity.businessId } : { step: 'service', businessId: identity.businessId };
 }
 
 export async function saveSession(value, session) {
