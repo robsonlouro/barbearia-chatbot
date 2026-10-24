@@ -115,6 +115,29 @@ export function validateBusinessConfig(value) {
   } else if (new Set(value.capabilities).size !== value.capabilities.length) {
     issues.push('capabilities não pode conter itens duplicados.');
   }
+  if (Array.isArray(value.policies?.staffApprovalCapabilities) &&
+      Array.isArray(value.capabilities) &&
+      value.policies.staffApprovalCapabilities.some((name) => !value.capabilities.includes(name))) {
+    issues.push('policies.staffApprovalCapabilities deve conter apenas capacidades habilitadas pelo negócio.');
+  }
+
+  const requirements = {
+    appointment: { capabilities: ['availability.check', 'appointment.prepare', 'appointment.confirm'], catalog: 'services' },
+    order: { capabilities: ['order.prepare', 'order.confirm'], catalog: 'products' },
+  };
+  const requirement = requirements[value.workflow?.goal];
+  if (requirement) {
+    for (const name of requirement.capabilities) {
+      if (Array.isArray(value.capabilities) && !value.capabilities.includes(name)) {
+        issues.push(`workflow.goal=${value.workflow.goal} requer a capacidade ${name}.`);
+      }
+    }
+    const items = value.catalog?.[requirement.catalog];
+    if (Array.isArray(items) && items.length === 0) {
+      issues.push(`workflow.goal=${value.workflow.goal} requer ao menos um item em catalog.${requirement.catalog}.`);
+    }
+  }
+
   return issues;
 }
 
