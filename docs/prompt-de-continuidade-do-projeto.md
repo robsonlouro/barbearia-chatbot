@@ -28,7 +28,7 @@ Os canais previstos agora são Telegram e Instagram. A arquitetura deve permitir
 
 ### Acordos explícitos
 
-- Neste momento, a implementação está **pausada** enquanto a pessoa usuária revisa o modelo de arquitetura. Primeiro analise, discuta e refine a arquitetura; não comece a próxima fase de código sem a decisão da pessoa usuária.
+- A pessoa usuária aprovou seguir com a direção arquitetural e iniciou a implementação incremental. Continue em etapas pequenas, explicando os motivos e atualizando o livro; revise a direção quando surgirem trade-offs concretos.
 - Trabalhe na branch `refactor/channel-aware-sessions`; não faça alterações diretamente na `main`.
 - Mantenha o PR #1 como draft. Não o mescle.
 - Não aplique a migração do Supabase.
@@ -37,7 +37,7 @@ Os canais previstos agora são Telegram e Instagram. A arquitetura deve permitir
 - Prefira uma migração incremental do bot atual a uma reescrita total, salvo se uma análise concreta mostrar que a evolução incremental não é viável.
 - Mantenha isolamento entre negócios em identidade, configuração, sessões, ações pendentes e dados operacionais.
 
-### Direção de arquitetura em avaliação
+### Direção arquitetural aprovada como baseline
 
 A separação proposta tem cinco partes:
 
@@ -59,7 +59,7 @@ A identidade da conversa deve incluir ao menos `business_id + channel + external
 
 A branch de trabalho contém o bot da barbearia, alterações anteriores de identidade por canal, sessões, agendamento compartilhado e handoff humano, além do manuscrito técnico.
 
-A primeira fatia da configuração multi-negócio foi adicionada:
+A configuração de negócio já está conectada ao runtime da barbearia em modo de um negócio por processo:
 
 - `businesses/barbearia-classica.v1.json`: definição versionada do negócio atual, com instruções, catálogo, políticas, objetivo e capacidades permitidas.
 - `src/business-config.js`: validação estrutural e carregamento da definição de negócio.
@@ -69,19 +69,17 @@ Os seis testes focados passaram. A validação também verifica se o objetivo de
 
 O livro técnico foi atualizado para explicar os contratos e esta primeira fatia. O PR #1 continua aberto como draft e não mesclado. A migração do Supabase não foi aplicada.
 
-### Próximos passos, após a revisão da pessoa usuária
+### Próximos passos
 
-1. Retomar a discussão da arquitetura e registrar ajustes solicitados.
-2. Aprovar o modelo conceitual antes de implementar.
-3. Definir contratos iniciais: configuração versionada do negócio, identidade multi-tenant, estado de conversa e capacidades.
-4. Planejar a migração incremental do bot de barbearia, preservando seu fluxo funcional.
-5. Separar dados comerciais do prompt e do código, validando a configuração.
-6. Isolar o motor dos canais e dos fornecedores por adaptadores.
-7. Evoluir e testar o adaptador Telegram; adicionar Instagram usando os mesmos contratos.
-8. Avaliar chat web quando houver necessidade concreta.
-9. Para cada etapa, atualizar o livro técnico com a decisão, explicação, trechos de código, execução e validação.
+1. Rodar o conjunto completo `npm test` e a verificação de sintaxe no checkout do repositório, após recuperar um ambiente local autenticado.
+2. Validar regressões do fluxo guiado e da IA usando a configuração, incluindo fuso, horário fechado, valores e confirmação.
+3. Tirar as substituições de negócio do ambiente gradualmente e testar seleção por `BUSINESS_CONFIG_PATH`.
+4. Introduzir `business_id` no contexto e na persistência antes de servir vários negócios no mesmo processo; documentar a migração de banco, sem aplicá-la.
+5. Separar o contrato do provedor de IA do SDK atual.
+6. Definir adaptador comum de canal e adicionar Instagram.
+7. Avaliar o chat web quando houver necessidade concreta.
 
-A ordem pode mudar se a revisão arquitetural indicar uma dependência, mas explique a razão e mantenha o escopo acordado.
+A ordem pode mudar com evidências de código ou testes. Explique a razão, mantenha cada etapa pequena e atualize este prompt e o livro técnico.
 
 ### Rotina ao iniciar uma sessão
 
