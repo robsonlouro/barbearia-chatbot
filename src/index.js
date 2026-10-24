@@ -11,6 +11,7 @@ import { parseDate, formatDate, formatTime } from './date.js';
 import { answerWithAI } from './ai.js';
 import { telegramIdentity } from './identity.js';
 import { parseReplyCommand, parseResumeCommand } from './handoff.js';
+import { createHandoffService, isHandoffActive } from './handoff-service.js';
 
 const bot = new Bot(config.telegramToken);
 const businessRuntime = defaultBusinessRuntime;
@@ -27,12 +28,19 @@ const serviceKeyboard = () => new InlineKeyboard(businessRuntime.services.map((s
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
 const isAdmin = (ctx) => config.handoffAdminIds.includes(String(ctx.from?.id));
 const adminListConfigured = () => config.handoffAdminIds.length > 0;
-const activeHandoff = (session) => Boolean(session?.handoff?.active);
+const activeHandoff = isHandoffActive;
 
 async function notifyAdmins(message) {
   const results = await Promise.allSettled(config.handoffAdminIds.map((id) => bot.api.sendMessage(id, message)));
   return results.filter((result) => result.status === 'fulfilled').length;
 }
+
+const handoffService = createHandoffService({
+  getSession,
+  saveSession,
+  notifyAdmins,
+  sendMessage: (chatId, message) => bot.api.sendMessage(chatId, message),
+});
 
 async function welcome(ctx) {
   const identity = identityFor(ctx);
@@ -51,20 +59,15 @@ bot.command('humano', async (ctx) => {
     return ctx.reply('O atendimento humano ainda não está configurado. Tente novamente mais tarde.');
   }
   const identity = identityFor(ctx);
-  const session = await getSession(identity);
-  if (activeHandoff(session)) {
+  const customerName = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Cliente';
+  const result = await handoffService.request({
+    identity,
+    notification: `🙋 Pedido de atendimento humano\nCliente: ${customerName}\nChat ID: ${ctx.chat.id}\n\nResponda usando:\n/responder ${ctx.chat.id} sua mensagem\n\nPara devolver o atendimento ao bot:\n/retomar ${ctx.chat.id}`,
+  });
+  if (result.status === 'already_active') {
     return ctx.reply('Seu atendimento já está encaminhado para a equipe. Ela responderá por aqui assim que possível.');
   }
-  await saveSession(identity, {
-    ...session,
-    handoff: { active: true, startedAt: new Date().toISOString() },
-  });
-  const customerName = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Cliente';
-  const notified = await notifyAdmins(
-    `🙋 Pedido de atendimento humano\nCliente: ${customerName}\nChat ID: ${ctx.chat.id}\n\nResponda usando:\n/responder ${ctx.chat.id} sua mensagem\n\nPara devolver o atendimento ao bot:\n/retomar ${ctx.chat.id}`,
-  );
-  if (!notified) {
-    await saveSession(identity, { ...session, handoff: { active: false, notificationFailedAt: new Date().toISOString() } });
+  if (result.status === 'notification_failed') {
     return ctx.reply('Não consegui avisar a equipe agora. Tente novamente mais tarde ou entre em contato por outro canal.');
   }
   await ctx.reply('Encaminhei seu pedido para a equipe. Enquanto o atendimento humano estiver ativo, o assistente automático ficará em pausa.');
@@ -87,14 +90,9 @@ bot.command('responder', async (ctx) => {
   if (!parsed) return ctx.reply('Uso: /responder CHAT_ID mensagem');
   const { chatId, message } = parsed;
   const identity = telegramIdentity(chatId);
-  const session = await getSession(identity);
-  if (!activeHandoff(session)) return ctx.reply('Esse chat não está em atendimento humano ativo.');
   try {
-    await bot.api.sendMessage(chatId, message);
-    await saveSession(identity, {
-      ...session,
-      handoff: { ...session.handoff, lastAdminReplyAt: new Date().toISOString() },
-    });
+    const result = await handoffService.reply({ identity, chatId, message });
+    if (result.status === 'inactive') return ctx.reply('Esse chat não está em atendimento humano ativo.');
     await ctx.reply(`Mensagem enviada para o chat ${chatId}.`);
   } catch (error) {
     console.error('Falha ao encaminhar resposta humana:', error);
@@ -107,17 +105,17 @@ bot.command('retomar', async (ctx) => {
   const chatId = parseResumeCommand(ctx.match);
   if (!chatId) return ctx.reply('Uso: /retomar CHAT_ID');
   const identity = telegramIdentity(chatId);
-  const session = await getSession(identity);
-  if (!activeHandoff(session)) return ctx.reply('Esse chat não está em atendimento humano ativo.');
-  const { handoff, ...rest } = session;
-  await saveSession(identity, { ...rest, handoff: { active: false, endedAt: new Date().toISOString() } });
-  try {
-    await bot.api.sendMessage(chatId, 'O atendimento automático foi retomado. Você pode continuar por aqui ou digitar /start para iniciar um novo agendamento.');
-    await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
-  } catch (error) {
-    console.error('Falha ao avisar cliente sobre retomada:', error);
-    await ctx.reply(`Atendimento retomado no chat ${chatId}, mas não consegui avisar o cliente.`);
+  const result = await handoffService.resume({
+    identity,
+    chatId,
+    notification: 'O atendimento automático foi retomado. Você pode continuar por aqui ou digitar /start para iniciar um novo agendamento.',
+  });
+  if (result.status === 'inactive') return ctx.reply('Esse chat não está em atendimento humano ativo.');
+  if (result.status === 'resumed_not_notified') {
+    console.error('Falha ao avisar cliente sobre retomada:', result.error);
+    return ctx.reply(`Atendimento retomado no chat ${chatId}, mas não consegui avisar o cliente.`);
   }
+  await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
 });
 
 async function blockIfHandoff(ctx) {
