@@ -97,7 +97,7 @@ bot.on('message:text', async (ctx) => {
       });
       return ctx.reply(reply);
     } catch (error) {
-      console.error('OpenAI error:', error);
+      console.error('OpenAI error:', { status: error?.status, code: error?.code, type: error?.type });
       await ctx.reply('Tive uma instabilidade momentânea. Vou continuar pelo fluxo guiado.');
     }
   }
