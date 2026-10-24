@@ -59,25 +59,30 @@ A identidade da conversa deve incluir ao menos `business_id + channel + external
 
 A branch de trabalho contém o bot da barbearia, alterações anteriores de identidade por canal, sessões, agendamento compartilhado e handoff humano, além do manuscrito técnico.
 
-A configuração de negócio já está conectada ao runtime da barbearia em modo de um negócio por processo:
+A configuração versionada já é carregada pelo runtime da barbearia, ainda como um negócio por processo:
 
-- `businesses/barbearia-classica.v1.json`: definição versionada do negócio atual, com instruções, catálogo, políticas, objetivo e capacidades permitidas.
-- `src/business-config.js`: validação estrutural e carregamento da definição de negócio.
-- `test/business-config.test.js`: seis testes focados de validação.
+- `businesses/barbearia-classica.v1.json`: nome, idioma, moeda, fuso, horário, catálogo, instruções, políticas e capacidades.
+- `src/business-config.js` e `src/business.js`: validação e carregamento, incluindo seleção por `BUSINESS_CONFIG_PATH`.
+- `src/services.js`, `src/booking.js`, `src/config.js`, `src/ai.js` e `src/index.js`: o fluxo usa catálogo, agenda, moeda e prompt configurados. As ferramentas de IA são filtradas pela lista de capacidades.
+- `.env.example` e `README.md`: documentação da configuração ativa.
+- `test/business-config.test.js` e `test/services.test.js`: cobertura de validação e catálogo.
+- `src/handoff.js`: parser corrigido para IDs positivos e negativos do Telegram.
 
-Os seis testes focados passaram. A validação também verifica se o objetivo de negócio declara as capacidades necessárias e possui o tipo de catálogo correspondente. O conjunto completo `npm test` não foi executado nesta sessão, pois não há checkout local do repositório. A configuração ainda não está conectada ao fluxo em produção; portanto, esta mudança não altera o comportamento atual do bot.
+Validação neste estado: 18 testes focados passaram (configuração, serviços, identidade e handoff), assim como verificações de sintaxe nos módulos de runtime alterados. A checagem local utilizou arquivos atuais do branch porque não há checkout local. Os dois jobs `test` do GitHub Actions passaram para o commit `5b61bea`; o workflow verifica sintaxe e executa `npm test`. O teste local completo não foi executado.
 
-O livro técnico foi atualizado para explicar os contratos e esta primeira fatia. O PR #1 continua aberto como draft e não mesclado. A migração do Supabase não foi aplicada.
+Limites atuais: o runtime carrega um único negócio por processo; sessões ainda não têm `business_id`; não existe roteamento de conta de canal por negócio; `src/ai.js` ainda depende diretamente do SDK OpenAI; capacidades de pedido ainda não estão habilitadas; variáveis de ambiente de negócio antigas ainda podem sobrescrever valores JSON. PR #1 permanece draft e a migração do Supabase continua sem aplicação.
+
+
 
 ### Próximos passos
 
-1. Rodar o conjunto completo `npm test` e a verificação de sintaxe no checkout do repositório, após recuperar um ambiente local autenticado.
-2. Validar regressões do fluxo guiado e da IA usando a configuração, incluindo fuso, horário fechado, valores e confirmação.
-3. Tirar as substituições de negócio do ambiente gradualmente e testar seleção por `BUSINESS_CONFIG_PATH`.
-4. Introduzir `business_id` no contexto e na persistência antes de servir vários negócios no mesmo processo; documentar a migração de banco, sem aplicá-la.
-5. Separar o contrato do provedor de IA do SDK atual.
-6. Definir adaptador comum de canal e adicionar Instagram.
-7. Avaliar o chat web quando houver necessidade concreta.
+1. Introduzir um contexto de execução de negócio explícito e substituir o singleton `BUSINESS` por dependências passadas ao runtime.
+2. Testar dois negócios simultaneamente no mesmo processo, garantindo que catálogo, fuso, prompt e capacidades não vazem entre eles.
+3. Adicionar `business_id` à identidade e persistência das conversas; preparar e testar a migração, sem aplicá-la.
+4. Separar o contrato do provedor de IA do SDK atual.
+5. Criar o adaptador de canal comum e adicionar Instagram; avaliar web chat quando houver necessidade concreta.
+6. Remover gradualmente as substituições de negócio das variáveis de ambiente.
+7. Atualizar o livro e este prompt com cada etapa e validação.
 
 A ordem pode mudar com evidências de código ou testes. Explique a razão, mantenha cada etapa pequena e atualize este prompt e o livro técnico.
 
