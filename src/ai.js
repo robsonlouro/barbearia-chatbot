@@ -14,7 +14,8 @@ const toolCapabilityByName = {
   confirmar_agendamento: 'appointment.confirm',
 };
 
-function createTools(runtime) {\n  const tools = [
+function createTools(runtime) {
+  const tools = [
   {
     type: 'function',
     function: {
@@ -55,11 +56,12 @@ function createTools(runtime) {\n  const tools = [
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
-];\n  return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));\n}
+];
+  return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));\n}
 
 function normalizeName(name) { return name || 'Cliente'; }
 function isExplicitConfirmation(text) {
-  const value = text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim();
+  const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
 }
 
