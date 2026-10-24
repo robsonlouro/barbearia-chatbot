@@ -32,7 +32,7 @@ export async function listBusyEvents(day, runtime = defaultBusinessRuntime) {
     });
     return (result.events || []).map((event) => ({
       start: DateTime.fromISO(event.start, { zone: runtime.timezone }),
-      end: DateTime.fromISO(event.end, { zone: config.timezone }),
+      end: DateTime.fromISO(event.end, { zone: runtime.timezone }),
     }));
   }
   const calendar = getCalendar();
@@ -44,8 +44,8 @@ export async function listBusyEvents(day, runtime = defaultBusinessRuntime) {
     orderBy: 'startTime',
   });
   return (response.data.items || []).filter((event) => event.status !== 'cancelled').map((event) => ({
-    start: DateTime.fromISO(event.start.dateTime || event.start.date, { zone: config.timezone }),
-    end: DateTime.fromISO(event.end.dateTime || event.end.date, { zone: config.timezone }),
+    start: DateTime.fromISO(event.start.dateTime || event.start.date, { zone: runtime.timezone }),
+    end: DateTime.fromISO(event.end.dateTime || event.end.date, { zone: runtime.timezone }),
   }));
 }
 
@@ -84,7 +84,7 @@ export async function createBooking({ service, start, customerName, chatId }, ru
       summary: `${service.name} — ${customerName}`,
       description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
       start: { dateTime: start.toISO(), timeZone: runtime.timezone },
-      end: { dateTime: end.toISO(), timeZone: config.timezone },
+      end: { dateTime: end.toISO(), timeZone: runtime.timezone },
     },
   });
   await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: response.data.id });
