@@ -40,6 +40,15 @@ test('rejects a workflow that lacks its required capability', async () => {
   assert.ok(validateBusinessConfig(config).some((issue) => issue.includes('requer a capacidade appointment.confirm')));
 });
 
+test('rejects invalid business schedule values', async () => {
+  const config = await readBusinessConfig();
+  config.schedule.openingTime = '25:00';
+  config.schedule.closedWeekdays = [7, 7];
+  const issues = validateBusinessConfig(config);
+  assert.ok(issues.some((issue) => issue.includes('openingTime')));
+  assert.ok(issues.some((issue) => issue.includes('closedWeekdays')));
+});
+
 test('rejects malformed JSON configuration when loading from disk', async () => {
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
