@@ -1,3 +1,4 @@
+import { isExplicitConfirmation } from './confirmation.js';
 import OpenAI from 'openai';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
@@ -61,8 +62,6 @@ function createTools(runtime) {
 }
 
 function normalizeName(name) { return name || 'Cliente'; }
-export { isExplicitConfirmation } from './confirmation.js';
-import { isExplicitConfirmation } from './confirmation.js';
 
 async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService }) {
   const capability = toolCapabilityByName[name];
