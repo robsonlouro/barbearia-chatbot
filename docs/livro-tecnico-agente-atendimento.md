@@ -24,7 +24,7 @@
 
 ## 1. O problema e a direção do produto
 
-O projeto começou como um assistente de agendamento para uma barbearia via Telegram. A direção em avaliação é mais ampla: uma plataforma em que um motor de conversa orientado por IA possa atender diferentes negócios. Cada negócio define seu próprio comportamento, catálogo, políticas e objetivos sem criar uma cópia do motor.
+O projeto começou como um assistente de agendamento para uma barbearia via Telegram. A direção aprovada para evolução é mais ampla: uma plataforma em que um motor de conversa orientado por IA possa atender diferentes negócios. Cada negócio define seu próprio comportamento, catálogo, políticas e objetivos sem criar uma cópia do motor.
 
 Os canais previstos inicialmente são Telegram e Instagram. A arquitetura deve permitir adicionar um chat web no site de um cliente caso essa necessidade apareça. A conversa deve ser natural e flexível; regras comerciais e ações externas, porém, precisam continuar verificáveis pelo sistema.
 
@@ -36,13 +36,13 @@ A branch `refactor/channel-aware-sessions` já contém separações que podem se
 
 - `src/index.js` registra handlers do Telegram, comandos, callbacks e integração com o servidor HTTP.
 - `src/ai.js` monta o prompt, chama o modelo e executa ferramentas de conversa.
-- `src/services.js` define o catálogo de serviços da barbearia.
+- `src/services.js` projeta o catálogo carregado da configuração do negócio para o formato legado dos handlers.
 - `src/booking.js` contém operações e validações de agendamento.
 - `src/store.js` lê e grava sessões em arquivo local ou Supabase.
 - `src/identity.js` representa a identidade como canal e identificador externo.
 - `supabase/schema.sql` define sessões e dados de agendamento.
 
-Essa estrutura já separa identidade de canal e parte da lógica de agendamento. Ainda assim, o comportamento é específico da barbearia: o prompt, o catálogo, as políticas e o formato das ferramentas estão definidos no código. A identidade de sessão também ainda não contém o negócio. A agenda e os registros continuam ligados ao Google Calendar e ao Telegram em alguns pontos.
+A configuração já fornece catálogo, políticas de atendimento, fuso, horários, moeda e instruções. O processo ainda carrega um único negócio, os handlers e as ferramentas continuam focados em agendamento, a sessão não inclui `business_id`, e o módulo de IA ainda chama o SDK da OpenAI diretamente. As integrações da agenda também continuam acopladas a Google Calendar ou Apps Script.
 
 Portanto, temos componentes úteis para uma evolução incremental, mas ainda não temos uma plataforma multinegócio.
 
@@ -255,7 +255,7 @@ Exemplo conceitual:
 }
 ```
 
-O baseline é JSON versionado no repositório, validado antes de ser carregado. JSON é menos permissivo que YAML e pode ser lido nativamente pelo runtime JavaScript; um schema explícito detecta referências e valores inválidos. Se no futuro a edição manual por pessoas não técnicas se tornar requisito, podemos avaliar YAML ou um painel sem alterar o formato interno que o motor consome. Esta escolha favorece validação e simplicidade inicial; sua ergonomia será reavaliada com uso real.
+O baseline é JSON versionado no repositório, validado antes de ser carregado. JSON pode ser lido nativamente pelo runtime JavaScript; um validador explícito detecta campos, referências e valores inválidos. Se no futuro a edição manual por pessoas não técnicas se tornar requisito, podemos avaliar YAML ou um painel sem alterar o formato interno que o motor consome. Esta escolha favorece validação e simplicidade inicial; sua ergonomia será reavaliada com uso real.
 
 As ligações entre conta de canal e negócio são configuração operacional separada da definição comercial. Tokens e segredos nunca entram no arquivo do negócio.
 
@@ -373,5 +373,5 @@ A segunda fatia passou a usar a configuração em execução:
 
 Esta etapa ainda executa **um negócio por processo**. O estado da sessão ainda não recebe `business_id`, o roteamento de contas de canal ainda não existe, e `src/ai.js` ainda usa o SDK OpenAI diretamente. O cadastro de capacidades também é uma lista permitida para a barbearia, não o registro final de executores. Capacidades de pedidos ainda não estão habilitadas.
 
-**Validação realizada:** 18 testes focados passaram: configuração do negócio, catálogo e identidade por canal, além dos parsers de handoff. Também passaram verificações de sintaxe em `src/config.js`, `src/booking.js`, `src/calendar.js`, `src/ai.js` e `src/index.js`. Essa validação usou cópias dos arquivos atuais do branch em um diretório de verificação porque não há checkout local; o conjunto completo `npm test` ainda precisa rodar no repositório com suas dependências.
+**Validação realizada:** 18 testes focados passaram: sete de configuração, três de catálogo, quatro de identidade e quatro de handoff. Verificações de sintaxe passaram para `src/config.js`, `src/booking.js`, `src/calendar.js`, `src/ai.js` e `src/index.js`. As verificações locais usaram cópias dos arquivos atuais do branch porque não há checkout local. Os dois jobs `test` do PR também passaram no commit `5b61bea`; o workflow do PR instala dependências, verifica sintaxe e executa `npm test`. O teste local completo ainda não foi executado.
 
