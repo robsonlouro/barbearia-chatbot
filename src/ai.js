@@ -60,7 +60,7 @@ function createTools(runtime) {
   return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));\n}
 
 function normalizeName(name) { return name || 'Cliente'; }
-function isExplicitConfirmation(text) {
+export function isExplicitConfirmation(text) {
   const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
 }
@@ -110,7 +110,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
 function systemPrompt(session, runtime) {
   const business = runtime.business;
   const today = DateTime.now().setZone(runtime.timezone).toFormat('dd/LL/yyyy');
-  const instructions = business.assistant.instructions.map((instruction) => `- ${instruction}`).join('\\n');
+  const instructions = business.assistant.instructions.map((instruction) => `- ${instruction}`).join('\n');
   const catalog = business.catalog.services
     .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${runtime.formatCurrency(service.price)})`)
     .join('; ');
