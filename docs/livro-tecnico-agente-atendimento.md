@@ -402,3 +402,30 @@ A terceira fatia começou a remover a dependência implícita do negócio padrã
 Esta etapa ainda não implementa despacho por negócio. `src/index.js` escolhe `defaultBusinessRuntime`, então o processo continua atendendo um negócio por vez. Os handlers de sessão ainda não selecionam runtime pela conta de canal; o armazenamento não foi migrado para incluir `business_id`. Além disso, o calendário ainda lê credenciais e ID de calendário globais, e a IA continua usando o SDK OpenAI diretamente. São limitações deliberadamente visíveis para não confundir injeção de contexto com isolamento multi-tenant concluído.
 
 **Validação desta etapa:** `node --check` passou localmente para os módulos alterados. Também executei localmente `node --test test/ai-confirmation.test.js`: os dois casos passaram. A suíte completa ainda depende das bibliotecas do projeto e não foi executada localmente. A primeira execução da CI falhou porque o teste carregava variáveis obrigatórias do Telegram; o teste foi isolado em `src/confirmation.js`. Os dois checks do GitHub Actions passaram no commit `6f98d69`, que inclui esse ajuste e a atualização do prompt; a suíte completa passou com 25 testes. Nenhuma migração do Supabase foi aplicada e o PR permanece draft.
+
+### 11.12 Coordenação testável do atendimento humano
+
+Os comandos do Telegram controlavam diretamente as mudanças de estado do handoff. Isso tornava regras importantes difíceis de testar sem carregar o bot, suas credenciais e o servidor. A responsabilidade foi separada em `src/handoff-service.js`, uma coordenação independente do SDK do Telegram.
+
+O handler ainda decide quem pode executar `/responder` e `/retomar`, interpreta os comandos e transforma resultados em mensagens. O serviço recebe operações de armazenamento e envio como dependências. Com isso, ele coordena o atendimento sem conhecer o formato de uma atualização do Telegram:
+
+```js
+const handoff = createHandoffService({
+  getSession,
+  saveSession,
+  notifyAdmins,
+  sendMessage,
+});
+
+const result = await handoff.request({ identity, notification });
+```
+
+A solicitação persiste o handoff ativo antes de notificar a equipe, para que o bot pause as respostas automáticas assim que a solicitação for aceita. Se nenhum administrador receber o aviso, o estado anterior da conversa é restaurado e fica registrado o horário da falha. Uma solicitação repetida durante um handoff ativo retorna `already_active` e não duplica a notificação.
+
+Na resposta do atendente, a mensagem só é encaminhada se o estado estiver ativo; a data da última resposta é salva depois do envio. Na retomada, o estado é gravado como inativo antes do aviso ao cliente. Se o Telegram não entregar esse aviso, o serviço retorna `resumed_not_notified`: a automação já está retomada, mas o handler informa que o cliente não foi avisado.
+
+Essa ordem reduz a chance de o bot responder junto com a equipe, mas armazenamento e envio externo não formam uma transação atômica. Para produção com múltiplas instâncias, será necessário avaliar controle de concorrência, idempotência e uma fila/outbox de notificações. O serviço não faz essa promessa prematuramente.
+
+`test/handoff-service.test.js` usa armazenamento e mensageria falsos e um relógio fixo. Os cinco testes verificam estado preservado, deduplicação, rollback após falha de notificação, resposta somente durante atendimento ativo e retomada com falha de entrega.
+
+**Validação:** os cinco testes do serviço passaram localmente; `node --check` passou para `src/index.js` e `src/handoff-service.js`. A suíte completa e a CI desta atualização serão conferidas antes de declarar o resultado final. Nenhuma migração do Supabase foi aplicada; o PR continua aberto como draft.
