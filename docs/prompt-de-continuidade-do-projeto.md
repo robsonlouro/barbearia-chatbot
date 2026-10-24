@@ -117,3 +117,17 @@ Na revisão da última gravação foram corrigidos escapes literais que deixavam
 4. Injetar integração de calendário por negócio e cobrir os adaptadores com testes.
 5. Definir uma porta agnóstica de modelo e implementar Instagram por meio de adaptador; considerar web chat quando houver necessidade concreta.
 6. Atualizar livro e prompt com evidências de cada fatia.
+
+### Atualização de estado — coordenação de handoff
+
+Para continuar a migração gradual e preparar testes de composição, o fluxo de atendimento humano foi extraído dos handlers:
+
+- `src/handoff-service.js` coordena solicitação, resposta da equipe e retomada por meio de dependências injetadas de sessão, notificação e envio. Não importa grammY nem abre conexões.
+- `src/index.js` conserva as verificações de administrador e os comandos Telegram, delegando as transições e o envio ao serviço.
+- `test/handoff-service.test.js` cobre cinco situações, incluindo notificação sem destinatário, tentativa duplicada e falha ao avisar o cliente após retomar.
+
+**Decisão e limite:** solicitações ativam o estado persistido antes de notificar a equipe e revertem caso ninguém receba. Retomadas desativam o estado antes de avisar o cliente; se o aviso falhar, a automação permanece retomada e isso é informado ao atendente. Persistência e Telegram ainda não são uma transação única; concorrência entre múltiplas instâncias, idempotência e outbox ficam para uma etapa própria.
+
+**Validação local desta etapa:** os cinco testes de `test/handoff-service.test.js` passaram; `node --check` passou para `src/index.js` e `src/handoff-service.js`. Consulte a CI na cabeça atual da branch; nenhuma migração foi aplicada e o PR #1 continua draft.
+
+**Próxima fatia sugerida:** desenhar e validar o registro que associa conta de canal a negócio (`channel + channel_account_id → business_id`) antes de implementar roteamento. Esse contrato é pré-requisito para adicionar Instagram e chat web com isolamento de sessões; a migração de banco deve ser preparada e testada, mas não aplicada sem nova decisão.
