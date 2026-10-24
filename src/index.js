@@ -2,17 +2,28 @@ import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
 import { createServer } from 'node:http';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
-import { SERVICES, findService, formatCurrency } from './services.js';
+import { defaultBusinessRuntime } from './business.js';
+import { createBookingService } from './booking-service.js';
+import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { getAvailableSlots, validateBookingDate, confirmBooking } from './booking.js';
+
 import { answerWithAI } from './ai.js';
 import { telegramIdentity } from './identity.js';
 import { parseReplyCommand, parseResumeCommand } from './handoff.js';
 
 const bot = new Bot(config.telegramToken);
+const businessRuntime = defaultBusinessRuntime;
+const bookingService = createBookingService({
+  runtime: businessRuntime,
+  calendar: {
+    listBusyEvents: (day, runtime) => listBusyEvents(day, runtime),
+    buildSlots: (day, duration, busyEvents, runtime) => buildSlots(day, duration, busyEvents, runtime),
+    createBooking: (booking, runtime) => createBooking(booking, runtime),
+  },
+});
 const identityFor = (ctx) => telegramIdentity(ctx.chat.id);
-const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
+const serviceKeyboard = () => new InlineKeyboard(businessRuntime.services.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
 const isAdmin = (ctx) => config.handoffAdminIds.includes(String(ctx.from?.id));
 const adminListConfigured = () => config.handoffAdminIds.length > 0;
@@ -30,7 +41,7 @@ async function welcome(ctx) {
     return ctx.reply('Seu atendimento está com uma pessoa da equipe. Ela responderá por aqui assim que possível.');
   }
   await clearSession(identity);
-  await ctx.reply(`Olá! Eu sou o assistente da ${config.businessName}.\n\nQual serviço você deseja agendar?`, { reply_markup: serviceKeyboard() });
+  await ctx.reply(`Olá! Eu sou o assistente da ${businessRuntime.business.displayName}.\n\nQual serviço você deseja agendar?`, { reply_markup: serviceKeyboard() });
 }
 
 bot.command('start', welcome);
@@ -118,7 +129,7 @@ async function blockIfHandoff(ctx) {
 
 bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
-  const service = SERVICES.find((item) => item.id === ctx.match[1]);
+  const service = businessRuntime.findServiceById(ctx.match[1]);
   if (!service) return ctx.answerCallbackQuery({ text: 'Serviço não encontrado.' });
   await saveSession(identityFor(ctx), { step: 'date', serviceId: service.id, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
   await ctx.answerCallbackQuery();
@@ -128,44 +139,44 @@ bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
 async function showSlots(ctx, date) {
   const session = await getSession(identityFor(ctx));
   if (activeHandoff(session)) return ctx.reply('Seu atendimento está com uma pessoa da equipe. Ela responderá por aqui assim que possível.');
-  const service = SERVICES.find((item) => item.id === session.serviceId);
+  const service = businessRuntime.findServiceById(session.serviceId);
   if (!service) return welcome(ctx);
   if (!date || !date.isValid) return ctx.reply('Não entendi essa data. Use DD/MM ou os botões abaixo.', { reply_markup: dateKeyboard() });
-  const dateError = validateBookingDate(date);
+  const dateError = bookingService.validateBookingDate(date);
   if (dateError) return ctx.reply(dateError);
-  const { slots } = await getAvailableSlots({ serviceId: service.id, date });
-  if (!slots.length) return ctx.reply(`Não encontrei horários livres para ${formatDate(date)}. Tente outra data.`);
+  const { slots } = await bookingService.getAvailableSlots({ serviceId: service.id, date });
+  if (!slots.length) return ctx.reply(`Não encontrei horários livres para ${formatDate(date, businessRuntime)}. Tente outra data.`);
   session.step = 'slot'; session.date = date.toISODate(); await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard();
   for (let i = 0; i < slots.length; i += 2) {
     keyboard.row(...slots.slice(i, i + 2).map((slot) => InlineKeyboard.text(formatTime(slot), `slot:${slot.toISO()}`)));
   }
-  await ctx.reply(`Horários disponíveis para *${formatDate(date)}*:\n\nEscolha um horário:`, { parse_mode: 'Markdown', reply_markup: keyboard });
+  await ctx.reply(`Horários disponíveis para *${formatDate(date, businessRuntime)}*:\n\nEscolha um horário:`, { parse_mode: 'Markdown', reply_markup: keyboard });
 }
 
 bot.callbackQuery(/^date:(.+)$/, async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
   await ctx.answerCallbackQuery();
-  try { await showSlots(ctx, parseDate(ctx.match[1])); } catch (error) { console.error(error); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+  try { await showSlots(ctx, parseDate(ctx.match[1], businessRuntime)); } catch (error) { console.error(error); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
 });
 
 bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
   const session = await getSession(identityFor(ctx));
-  const service = SERVICES.find((item) => item.id === session.serviceId);
-  const start = DateTime.fromISO(ctx.match[1], { zone: config.timezone });
+  const service = businessRuntime.findServiceById(session.serviceId);
+  const start = DateTime.fromISO(ctx.match[1], { zone: businessRuntime.timezone });
   if (!service || !start.isValid) return welcome(ctx);
   session.step = 'confirm'; session.start = start.toISO(); await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
   await ctx.answerCallbackQuery();
-  await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: ${formatCurrency(service.price)}`, { parse_mode: 'Markdown', reply_markup: keyboard });
+  await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start, businessRuntime)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: ${businessRuntime.formatCurrency(service.price)}`, { parse_mode: 'Markdown', reply_markup: keyboard });
 });
 
 bot.callbackQuery('confirm:no', async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
   await ctx.answerCallbackQuery();
   const session = await getSession(identityFor(ctx));
-  await showSlots(ctx, DateTime.fromISO(session.date, { zone: config.timezone }));
+  await showSlots(ctx, DateTime.fromISO(session.date, { zone: businessRuntime.timezone }));
 });
 
 bot.callbackQuery('confirm:yes', async (ctx) => {
@@ -173,7 +184,7 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
   const session = await getSession(identityFor(ctx));
   try {
     const start = DateTime.fromISO(session.start, { zone: config.timezone });
-    const confirmed = await confirmBooking({ serviceId: session.serviceId, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
+    const confirmed = await bookingService.confirmBooking({ serviceId: session.serviceId, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
     await clearSession(identityFor(ctx));
     await ctx.answerCallbackQuery();
     await ctx.reply(`Agendamento confirmado!\n\n${confirmed.service.name}\n${formatDate(confirmed.start)} às ${formatTime(confirmed.start)}\n\nAté lá!`);
@@ -208,6 +219,7 @@ bot.on('message:text', async (ctx) => {
         text,
         customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '),
         session,
+        businessRuntime,
       });
       return ctx.reply(reply);
     } catch (error) {
@@ -216,7 +228,7 @@ bot.on('message:text', async (ctx) => {
     }
   }
   if (session.step === 'service') {
-    const service = findService(text);
+    const service = businessRuntime.findService(text);
     if (service) {
       await saveSession(identity, { ...session, step: 'date', serviceId: service.id, customerName: ctx.from.first_name });
       return ctx.reply(`Você escolheu ${service.name} (${service.duration} min). Para qual dia?`, { reply_markup: dateKeyboard() });
@@ -224,7 +236,7 @@ bot.on('message:text', async (ctx) => {
     return welcome(ctx);
   }
   if (session.step === 'date') {
-    const date = parseDate(text);
+    const date = parseDate(text, businessRuntime);
     if (!date) return ctx.reply('Digite uma data como 25/10 ou use os botões abaixo.', { reply_markup: dateKeyboard() });
     try { return await showSlots(ctx, date); } catch (error) { console.error(error); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
   }
@@ -234,7 +246,7 @@ bot.on('message:text', async (ctx) => {
 bot.catch((error) => console.error('Bot error:', error));
 
 if (process.env.POLLING === 'true') {
-  bot.start({ onStart: () => console.log(`${config.businessName} bot iniciado em modo polling.`) });
+  bot.start({ onStart: () => console.log(`${businessRuntime.business.displayName} bot iniciado em modo polling.`) });
 } else {
   const port = Number(process.env.PORT || 3000);
   const webhookPath = '/telegram/webhook';
@@ -255,7 +267,7 @@ if (process.env.POLLING === 'true') {
     res.writeHead(404); return res.end('not found');
   });
   server.listen(port, '0.0.0.0', async () => {
-    console.log(`${config.businessName} bot ouvindo na porta ${port} em modo webhook.`);
+    console.log(`${businessRuntime.business.displayName} bot ouvindo na porta ${port} em modo webhook.`);
     const baseUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
     if (baseUrl) {
       try {
