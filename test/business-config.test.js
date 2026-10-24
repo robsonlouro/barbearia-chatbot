@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { loadBusinessConfig, validateBusinessConfig } from '../src/business-config.js';
+
+const businessConfigPath = fileURLToPath(new URL('../businesses/barbearia-classica.v1.json', import.meta.url));
+const readBusinessConfig = async () => JSON.parse(await readFile(businessConfigPath, 'utf8'));
+
+test('accepts the versioned barbershop configuration', async () => {
+  const config = await readBusinessConfig();
+  assert.deepEqual(validateBusinessConfig(config), []);
+  assert.equal(loadBusinessConfig(businessConfigPath).id, 'barbearia-classica');
+});
+
+test('rejects duplicate catalog item IDs', async () => {
+  const config = await readBusinessConfig();
+  config.catalog.services.push({ ...config.catalog.services[0] });
+  assert.ok(validateBusinessConfig(config).some((issue) => issue.includes('id está duplicado')));
+});
+
+test('rejects unsupported capabilities', async () => {
+  const config = await readBusinessConfig();
+  config.capabilities.push('calendar.delete_everything');
+  assert.ok(validateBusinessConfig(config).some((issue) => issue.includes('capacidade não suportada')));
+});
+
+test('rejects invalid time zones and service durations', async () => {
+  const config = await readBusinessConfig();
+  config.timezone = 'Mars/Olympus';
+  config.catalog.services[0].durationMinutes = 0;
+  const issues = validateBusinessConfig(config);
+  assert.ok(issues.some((issue) => issue.includes('fuso horário reconhecido')));
+  assert.ok(issues.some((issue) => issue.includes('durationMinutes')));
+});
+
+test('rejects malformed JSON configuration when loading from disk', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const directory = await mkdtemp(join(tmpdir(), 'business-config-'));
+  const file = join(directory, 'invalid.json');
+  try {
+    await writeFile(file, '{ invalid json');
+    assert.throws(() => loadBusinessConfig(file), /Não foi possível ler a configuração/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
