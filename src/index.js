@@ -183,7 +183,7 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
   const session = await getSession(identityFor(ctx));
   try {
-    const start = DateTime.fromISO(session.start, { zone: config.timezone });
+    const start = DateTime.fromISO(session.start, { zone: businessRuntime.timezone });
     const confirmed = await bookingService.confirmBooking({ serviceId: session.serviceId, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
     await clearSession(identityFor(ctx));
     await ctx.answerCallbackQuery();
