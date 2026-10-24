@@ -428,4 +428,4 @@ Essa ordem reduz a chance de o bot responder junto com a equipe, mas armazenamen
 
 `test/handoff-service.test.js` usa armazenamento e mensageria falsos e um relógio fixo. Os cinco testes verificam estado preservado, deduplicação, rollback após falha de notificação, resposta somente durante atendimento ativo e retomada com falha de entrega.
 
-**Validação:** os cinco testes do serviço passaram localmente; `node --check` passou para `src/index.js` e `src/handoff-service.js`. A suíte completa e a CI desta atualização serão conferidas antes de declarar o resultado final. Nenhuma migração do Supabase foi aplicada; o PR continua aberto como draft.
+**Validação:** os cinco testes do serviço passaram localmente; `node --check` passou para `src/index.js` e `src/handoff-service.js`. Os dois checks do GitHub Actions passaram no commit `4b8c850`, com 30 testes aprovados e nenhum falho. Nenhuma migração do Supabase foi aplicada; o PR continua aberto como draft.
