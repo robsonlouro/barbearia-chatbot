@@ -359,9 +359,9 @@ Nenhuma migração de banco será aplicada como parte desse trabalho. A necessid
 A primeira mudança segue o desenho em duas partes, sem ligar a configuração nova aos handlers existentes ainda:
 
 - `businesses/barbearia-classica.v1.json` registra a identidade, o fuso, as instruções, o catálogo atual, as políticas, o objetivo e as capacidades permitidas.
-- `src/business-config.js` valida os campos e carrega um arquivo apenas quando a configuração está válida. Também rejeita IDs duplicados no catálogo, fusos inválidos, durações inválidas e capacidades fora da lista suportada.
+- `src/business-config.js` valida os campos e carrega um arquivo apenas quando a configuração está válida. Também rejeita IDs duplicados no catálogo, fusos inválidos, durações inválidas e capacidades fora da lista suportada. Confere ainda se o objetivo do fluxo (agendamento ou pedido) tem capacidades necessárias e catálogo correspondente.
 - `test/business-config.test.js` verifica configuração válida, duplicação, capacidade inválida, dados malformados e JSON inválido.
 
 **Por que ainda não conectamos a configuração ao fluxo?** Primeiro queremos verificar o contrato isoladamente. Isso permite distinguir “o formato é válido” de “o bot usa o formato corretamente”. A próxima etapa é substituir a origem global de serviços e dados comerciais pela configuração carregada, mantendo o mesmo comportamento observável e adicionando testes de regressão.
 
-**Validação realizada:** os cinco testes focados de `test/business-config.test.js` passaram com Node.js. O conjunto completo `npm test` ainda não foi executado, pois o repositório não está disponível como checkout local nesta sessão. A configuração ainda não altera o comportamento do bot.
+**Validação realizada:** os seis testes focados de `test/business-config.test.js` passaram com Node.js. O conjunto completo `npm test` ainda não foi executado, pois o repositório não está disponível como checkout local nesta sessão. A configuração ainda não altera o comportamento do bot.
