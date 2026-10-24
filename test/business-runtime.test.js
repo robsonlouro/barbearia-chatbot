@@ -35,6 +35,9 @@ test('creates isolated business runtimes in the same process', async () => {
   assert.equal(pizzeriaRuntime.businessId, 'pizzaria-centro');
   assert.equal(barberRuntime.timezone, 'America/Sao_Paulo');
   assert.equal(pizzeriaRuntime.timezone, 'America/New_York');
+  assert.equal(barberRuntime.schedule.slotIntervalMinutes, 30);
+  assert.equal(pizzeriaRuntime.schedule.slotIntervalMinutes, 15);
+  assert.deepEqual(pizzeriaRuntime.capabilities, ['human_handoff.request']);
   assert.equal(barberRuntime.findService('corte').id, 'corte');
   assert.equal(pizzeriaRuntime.findService('corte'), undefined);
   assert.equal(barberRuntime.findServiceById('pizza'), null);
