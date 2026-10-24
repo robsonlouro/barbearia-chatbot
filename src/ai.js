@@ -1,10 +1,11 @@
 import OpenAI from 'openai';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
-import { SERVICES, formatCurrency } from './services.js';
-import { BUSINESS } from './business.js';
+import { defaultBusinessRuntime } from './business.js';
+import { createBookingService } from './booking-service.js';
+import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { getAvailableSlots, isSlotAvailable, confirmBooking } from './booking.js';
+
 import { getSession, saveSession, clearSession } from './store.js';
 
 const toolCapabilityByName = {
@@ -13,7 +14,7 @@ const toolCapabilityByName = {
   confirmar_agendamento: 'appointment.confirm',
 };
 
-const tools = [
+function createTools(runtime) {\n  const tools = [
   {
     type: 'function',
     function: {
@@ -23,7 +24,7 @@ const tools = [
         type: 'object',
         additionalProperties: false,
         properties: {
-          service_id: { type: 'string', enum: SERVICES.map((service) => service.id) },
+          service_id: { type: 'string', enum: runtime.services.map((service) => service.id) },
           date: { type: 'string', description: 'Data em DD/MM, DD/MM/AAAA, hoje ou amanhã.' },
         },
         required: ['service_id', 'date'],
@@ -39,7 +40,7 @@ const tools = [
         type: 'object',
         additionalProperties: false,
         properties: {
-          service_id: { type: 'string', enum: SERVICES.map((service) => service.id) },
+          service_id: { type: 'string', enum: runtime.services.map((service) => service.id) },
           start: { type: 'string', description: 'Use exatamente o ISO 8601 retornado por consultar_horarios.' },
         },
         required: ['service_id', 'start'],
@@ -54,69 +55,66 @@ const tools = [
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
-];
+];\n  return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));\n}
 
-const enabledTools = tools.filter((tool) => BUSINESS.capabilities.includes(toolCapabilityByName[tool.function.name]));
-
-function serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente'; }
 function isExplicitConfirmation(text) {
-  const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const value = text.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim();
   return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
 }
 
-async function executeTool(name, args, { identity, customerName, session, userText }) {
+async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService }) {
   const capability = toolCapabilityByName[name];
-  if (!capability || !BUSINESS.capabilities.includes(capability)) {
+  if (!capability || !runtime.capabilities.includes(capability)) {
     return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };
   }
   if (name === 'consultar_horarios') {
-    const service = serviceById(args.service_id);
-    const date = parseDate(args.date);
+    const service = runtime.findServiceById(args.service_id);
+    const date = parseDate(args.date, runtime);
     if (!service || !date) return { ok: false, message: 'Serviço ou data inválidos.' };
     let availability;
-    try { availability = await getAvailableSlots({ serviceId: service.id, date }); }
+    try { availability = await bookingService.getAvailableSlots({ serviceId: service.id, date }); }
     catch (error) { return { ok: false, message: error.message }; }
     const slots = availability.slots;
     const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
-    await saveSession(identity, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
-    return { ok: true, service: service.name, date: formatDate(date), resolvedDate: date.toISODate(), duration: service.duration, slots: available };
+    await saveSession(identity, { ...session, businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
+    return { ok: true, service: service.name, date: formatDate(date, runtime), resolvedDate: date.toISODate(), duration: service.duration, slots: available };
   }
 
   if (name === 'selecionar_horario') {
-    const service = serviceById(args.service_id);
-    const start = DateTime.fromISO(args.start, { zone: config.timezone });
+    const service = runtime.findServiceById(args.service_id);
+    const start = DateTime.fromISO(args.start, { zone: runtime.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Serviço ou horário inválidos.' };
     const date = start.startOf('day');
-    if (!(await isSlotAvailable({ serviceId: service.id, start }))) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
-    await saveSession(identity, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
-    return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
+    if (!(await bookingService.isSlotAvailable({ serviceId: service.id, start }))) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    await saveSession(identity, { ...session, businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
+    return { ok: true, service: service.name, date: formatDate(start, runtime), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price, currency: runtime.business.currency };
   }
 
   if (name === 'confirmar_agendamento') {
     if (!isExplicitConfirmation(userText)) return { ok: false, message: 'A confirmação precisa ser explícita. Mostre o resumo e pergunte se o cliente confirma.' };
-    const service = serviceById(session.serviceId);
-    const start = DateTime.fromISO(session.pendingStart || '', { zone: config.timezone });
+    const service = runtime.findServiceById(session.serviceId);
+    const start = DateTime.fromISO(session.pendingStart || '', { zone: runtime.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Não há um horário pendente para confirmar.' };
     let confirmed;
-    try { confirmed = await confirmBooking({ serviceId: service.id, start, customerName: normalizeName(customerName), chatId: identity.externalId }); }
+    try { confirmed = await bookingService.confirmBooking({ serviceId: service.id, start, customerName: normalizeName(customerName), chatId: identity.externalId }); }
     catch (error) { return { ok: false, message: error.message || 'Não foi possível confirmar o agendamento.' }; }
     await clearSession(identity);
-    return { ok: true, service: confirmed.service.name, date: formatDate(confirmed.start), time: formatTime(confirmed.start), eventId: confirmed.booking.id };
+    return { ok: true, service: confirmed.service.name, date: formatDate(confirmed.start, runtime), time: formatTime(confirmed.start), eventId: confirmed.booking.id };
   }
 
   return { ok: false, message: 'Ferramenta desconhecida.' };
 }
-
-function systemPrompt(session) {
-  const today = DateTime.now().setZone(config.timezone).toFormat('dd/LL/yyyy');
-  const instructions = BUSINESS.assistant.instructions.map((instruction) => `- ${instruction}`).join('\n');
-  const catalog = BUSINESS.catalog.services
-    .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${formatCurrency(service.price)})`)
+function systemPrompt(session, runtime) {
+  const business = runtime.business;
+  const today = DateTime.now().setZone(runtime.timezone).toFormat('dd/LL/yyyy');
+  const instructions = business.assistant.instructions.map((instruction) => `- ${instruction}`).join('\\n');
+  const catalog = business.catalog.services
+    .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${runtime.formatCurrency(service.price)})`)
     .join('; ');
-  return `Você é o atendente virtual de ${BUSINESS.displayName}. Sua persona é ${BUSINESS.assistant.persona}. Responda em ${BUSINESS.locale}, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${config.timezone}.
+  return `Você é o atendente virtual de ${business.displayName}. Sua persona é ${business.assistant.persona}. Responda em ${business.locale}, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${runtime.timezone}.
 
-Objetivo desta conversa: ${BUSINESS.workflow.goal}. Informações que podem ser necessárias: ${BUSINESS.workflow.collect.join(', ')}.
+Objetivo desta conversa: ${business.workflow.goal}. Informações que podem ser necessárias: ${business.workflow.collect.join(', ')}.
 Catálogo: ${catalog}.
 
 Instruções deste negócio:
@@ -126,12 +124,21 @@ Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou con
 
 Estado atual da conversa: ${JSON.stringify(session)}`;
 }
-
-export async function answerWithAI({ identity, text, customerName, session }) {
+export async function answerWithAI({ identity, text, customerName, session, businessRuntime = defaultBusinessRuntime }) {
   if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
+  const runtime = businessRuntime;
+  const bookingService = createBookingService({
+    runtime,
+    calendar: {
+      listBusyEvents: (day, context) => listBusyEvents(day, context),
+      buildSlots: (day, duration, busyEvents, context) => buildSlots(day, duration, busyEvents, context),
+      createBooking: (booking, context) => createBooking(booking, context),
+    },
+  });
+  const tools = createTools(runtime);
   const client = new OpenAI({ apiKey: config.openaiApiKey });
   const messages = [
-    { role: 'system', content: systemPrompt(session) },
+    { role: 'system', content: systemPrompt(session, runtime) },
     ...(session.history || []).slice(-10),
     { role: 'user', content: text },
   ];
@@ -140,8 +147,8 @@ export async function answerWithAI({ identity, text, customerName, session }) {
     const response = await client.chat.completions.create({
       model: config.openaiModel,
       messages,
-      tools: enabledTools,
-      tool_choice: enabledTools.length ? 'auto' : 'none',
+      tools,
+      tool_choice: tools.length ? 'auto' : 'none',
       temperature: 0.2,
       max_tokens: 350,
     });
@@ -149,13 +156,13 @@ export async function answerWithAI({ identity, text, customerName, session }) {
     messages.push(message);
     if (!message.tool_calls?.length) {
       const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
-      await saveSession(identity, { ...(await getSession(identity)), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
+      await saveSession(identity, { ...(await getSession(identity)), businessId: runtime.businessId, configVersion: runtime.configVersion, history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
       return reply;
     }
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text });
+      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
