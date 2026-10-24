@@ -88,5 +88,9 @@
     "closedWeekdays": [
       7
     ]
+  },
+  "currency": "BRL",
+  "messages": {
+    "closedDay": "A barbearia não abre aos domingos. Escolha outro dia."
   }
 }
