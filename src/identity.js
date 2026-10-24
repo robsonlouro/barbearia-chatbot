@@ -11,7 +11,7 @@ export function businessIdentity(businessId, channel, externalId) {
   return {
     businessId: normalizedBusinessId,
     channel: normalizedChannel,
-    externalId: String(externalId),
+    externalId: String(externalId).trim(),
   };
 }
 
@@ -19,7 +19,7 @@ export function normalizeIdentity(value) {
   if (value && typeof value === 'object' && value.channel && value.externalId !== undefined) {
     const identity = {
       channel: String(value.channel).trim().toLowerCase(),
-      externalId: String(value.externalId),
+      externalId: String(value.externalId).trim(),
     };
     if (value.businessId !== undefined) {
       identity.businessId = String(value.businessId).trim();
