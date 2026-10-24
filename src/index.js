@@ -7,29 +7,31 @@ import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { answerWithAI } from './ai.js';
+import { telegramIdentity } from './identity.js';
 
 const bot = new Bot(config.telegramToken);
+const identityFor = (ctx) => telegramIdentity(ctx.chat.id);
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
 
 async function welcome(ctx) {
-  await clearSession(ctx.chat.id);
+  await clearSession(identityFor(ctx));
   await ctx.reply(`Olá! Eu sou o assistente da ${config.businessName}.\n\nQual serviço você deseja agendar?`, { reply_markup: serviceKeyboard() });
 }
 
 bot.command('start', welcome);
-bot.command('cancelar', async (ctx) => { await clearSession(ctx.chat.id); await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.'); });
+bot.command('cancelar', async (ctx) => { await clearSession(identityFor(ctx)); await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.'); });
 
 bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
   const service = SERVICES.find((item) => item.id === ctx.match[1]);
   if (!service) return ctx.answerCallbackQuery({ text: 'Serviço não encontrado.' });
-  await saveSession(ctx.chat.id, { step: 'date', serviceId: service.id, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
+  await saveSession(identityFor(ctx), { step: 'date', serviceId: service.id, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
   await ctx.answerCallbackQuery();
   await ctx.editMessageText(`Você escolheu *${service.name}* (${service.duration} min).\n\nPara qual dia?`, { parse_mode: 'Markdown', reply_markup: dateKeyboard() });
 });
 
 async function showSlots(ctx, date) {
-  const session = await getSession(ctx.chat.id);
+  const session = await getSession(identityFor(ctx));
   const service = SERVICES.find((item) => item.id === session.serviceId);
   if (!service) return welcome(ctx);
   if (!date || !date.isValid) return ctx.reply('Não entendi essa data. Use DD/MM ou os botões abaixo.', { reply_markup: dateKeyboard() });
@@ -38,7 +40,7 @@ async function showSlots(ctx, date) {
   const busy = await listBusyEvents(date);
   const slots = buildSlots(date, service.duration, busy);
   if (!slots.length) return ctx.reply(`Não encontrei horários livres para ${formatDate(date)}. Tente outra data.`);
-  session.step = 'slot'; session.date = date.toISODate(); await saveSession(ctx.chat.id, session);
+  session.step = 'slot'; session.date = date.toISODate(); await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard();
   for (let i = 0; i < slots.length; i += 2) {
     keyboard.row(...slots.slice(i, i + 2).map((slot) => InlineKeyboard.text(formatTime(slot), `slot:${slot.toISO()}`)));
@@ -52,11 +54,11 @@ bot.callbackQuery(/^date:(.+)$/, async (ctx) => {
 });
 
 bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
-  const session = await getSession(ctx.chat.id);
+  const session = await getSession(identityFor(ctx));
   const service = SERVICES.find((item) => item.id === session.serviceId);
   const start = DateTime.fromISO(ctx.match[1], { zone: config.timezone });
   if (!service || !start.isValid) return welcome(ctx);
-  session.step = 'confirm'; session.start = start.toISO(); await saveSession(ctx.chat.id, session);
+  session.step = 'confirm'; session.start = start.toISO(); await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
   await ctx.answerCallbackQuery();
   await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: R$ ${service.price.toFixed(2).replace('.', ',')}`, { parse_mode: 'Markdown', reply_markup: keyboard });
@@ -64,17 +66,17 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
 
 bot.callbackQuery('confirm:no', async (ctx) => {
   await ctx.answerCallbackQuery();
-  const session = await getSession(ctx.chat.id);
+  const session = await getSession(identityFor(ctx));
   await showSlots(ctx, DateTime.fromISO(session.date, { zone: config.timezone }));
 });
 
 bot.callbackQuery('confirm:yes', async (ctx) => {
-  const session = await getSession(ctx.chat.id);
+  const session = await getSession(identityFor(ctx));
   const service = SERVICES.find((item) => item.id === session.serviceId);
   try {
     const start = DateTime.fromISO(session.start, { zone: config.timezone });
     await createBooking({ service, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
-    await clearSession(ctx.chat.id);
+    await clearSession(identityFor(ctx));
     await ctx.answerCallbackQuery();
     await ctx.reply(`Agendamento confirmado!\n\n${service.name}\n${formatDate(start)} às ${formatTime(start)}\n\nAté lá!`);
   } catch (error) {
@@ -86,11 +88,11 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
 
 bot.on('message:text', async (ctx) => {
   const text = ctx.message.text.trim();
-  const session = await getSession(ctx.chat.id);
+  const session = await getSession(identityFor(ctx));
   if (config.openaiApiKey) {
     try {
       const reply = await answerWithAI({
-        chatId: ctx.chat.id,
+        identity: identityFor(ctx),
         text,
         customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '),
         session,
@@ -104,7 +106,7 @@ bot.on('message:text', async (ctx) => {
   if (session.step === 'service') {
     const service = findService(text);
     if (service) {
-      await saveSession(ctx.chat.id, { ...session, step: 'date', serviceId: service.id, customerName: ctx.from.first_name });
+      await saveSession(identityFor(ctx), { ...session, step: 'date', serviceId: service.id, customerName: ctx.from.first_name });
       return ctx.reply(`Você escolheu ${service.name} (${service.duration} min). Para qual dia?`, { reply_markup: dateKeyboard() });
     }
     return welcome(ctx);
