@@ -21,4 +21,5 @@ export const config = {
   openingTime: process.env.OPENING_TIME || '09:00',
   closingTime: process.env.CLOSING_TIME || '19:00',
   slotInterval: Number(process.env.SLOT_INTERVAL_MINUTES || 30),
+  handoffAdminIds: (process.env.TELEGRAM_HANDOFF_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
 };
