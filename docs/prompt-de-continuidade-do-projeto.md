@@ -98,16 +98,16 @@ A ordem pode mudar com evidências de código ou testes. Explique a razão, mant
 
 Esta seção complementa e substitui os limites e próximos passos descritos no estado anterior acima:
 
-- `src/ai.js` constrói as ferramentas de disponibilidade e agendamento a partir do runtime fornecido. O helper que autoriza confirmação explícita corrige acentos e está coberto por teste.
+- `src/ai.js` constrói as ferramentas de disponibilidade e agendamento a partir do runtime fornecido. A regra de confirmação explícita, com normalização de acentos, está isolada em `src/confirmation.js` e coberta por teste sem carregar a configuração do bot.
 - `src/date.js`, `src/booking-service.js`, `src/booking.js` e `src/calendar.js` aceitam contexto de negócio para datas, catálogo, agenda e criação de reserva, mantendo fachadas padrão para compatibilidade.
 - `src/index.js` passa `defaultBusinessRuntime` explicitamente no fluxo guiado do Telegram e na chamada da IA. Isso organiza a composição e evita misturar configurações dentro do fluxo, mas ainda seleciona apenas um negócio por processo.
 - `test/booking-runtime.test.js` cobre dois runtimes isolados usando calendário falso; `test/ai-confirmation.test.js` cobre confirmações claras e rejeita horários isolados e respostas ambíguas.
 
-Na revisão da última gravação foram corrigidos escapes literais que deixavam `src/ai.js` inválido e impediam a normalização correta de acentos e quebras de linha do prompt. O fuso do runtime também foi aplicado ao confirmar um agendamento no handler guiado.
+Na revisão da última gravação foram corrigidos escapes literais que deixavam `src/ai.js` inválido e impediam a normalização correta de acentos e quebras de linha do prompt. A primeira CI revelou que o teste de confirmação carregava o módulo completo da IA e exigia `TELEGRAM_BOT_TOKEN`; a regra foi extraída para `src/confirmation.js` e o teste agora não depende dessa configuração. O fuso do runtime também foi aplicado ao confirmar um agendamento no handler guiado.
 
 **Limitações ainda abertas:** não há roteamento de conta Telegram/Instagram para runtime por negócio; a chave e o schema de sessão não incluem `business_id`; o calendário usa credenciais e ID globais; Instagram e web chat ainda não foram implementados; o SDK OpenAI continua direto no módulo de IA; e as substituições antigas por variáveis de ambiente permanecem para compatibilidade.
 
-**Validação:** `node --check` passou localmente para os módulos alterados e os dois testes adicionados. A suíte completa não foi executada localmente porque as dependências não estão instaladas. Após corrigir um escape literal restante em `src/ai.js`, o código ficou no commit `8113438`; atualizações de documentação posteriores podem disparar uma nova CI, então consulte os checks na cabeça atual antes de declarar aprovação. PR #1 continua aberto como draft, sem merge. A migração do Supabase não foi aplicada.
+**Validação:** `node --check` passou localmente para os módulos alterados; `node --test test/ai-confirmation.test.js` passou com 2 casos. A suíte completa não foi executada localmente porque as dependências não estão instaladas. A CI falhou antes por variável obrigatória ausente no novo teste; após extrair a regra para `src/confirmation.js`, consulte os checks da cabeça atual antes de declarar aprovação. PR #1 continua aberto como draft, sem merge. A migração do Supabase não foi aplicada.
 
 ### Próximos passos revisados
 
