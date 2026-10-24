@@ -67,7 +67,7 @@ export function validateBusinessConfig(value) {
   if (!isRecord(value.schedule)) {
     issues.push('schedule deve ser um objeto.');
   } else {
-    const timePattern = /^(?:[01]\\d|2[0-3]):[0-5]\\d$/;
+    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
     if (!timePattern.test(value.schedule.openingTime || '')) issues.push('schedule.openingTime deve usar HH:mm.');
     if (!timePattern.test(value.schedule.closingTime || '')) issues.push('schedule.closingTime deve usar HH:mm.');
     if (timePattern.test(value.schedule.openingTime || '') &&
