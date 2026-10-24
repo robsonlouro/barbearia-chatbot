@@ -12,6 +12,7 @@ test('loads the service catalog from the active business definition', () => {
 test('finds configured services using normalized aliases', () => {
   assert.equal(findService('quero cortar o cabelo').id, 'corte');
   assert.equal(findService('aparar a barba').id, 'barba');
+  assert.equal(findService('sobrancelhás').id, 'sobrancelha');
 });
 
 test('formats prices using the configured locale and currency', () => {
