@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { SERVICES } from './services.js';
+import { BUSINESS } from './business.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 
 export function findServiceById(serviceId) {
@@ -10,7 +11,7 @@ export function findServiceById(serviceId) {
 export function validateBookingDate(date) {
   if (!date?.isValid) return 'Não entendi essa data. Escolha uma data válida.';
   if (date < DateTime.now().setZone(config.timezone).startOf('day')) return 'Essa data já passou. Escolha outra data.';
-  if (date.weekday === 7) return 'A barbearia não abre aos domingos. Escolha outro dia.';
+  if (BUSINESS.schedule.closedWeekdays.includes(date.weekday)) return 'Esse negócio não atende nesse dia. Escolha outro dia.';
   return null;
 }
 
