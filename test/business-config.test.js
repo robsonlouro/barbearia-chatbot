@@ -34,6 +34,12 @@ test('rejects invalid time zones and service durations', async () => {
   assert.ok(issues.some((issue) => issue.includes('durationMinutes')));
 });
 
+test('rejects a workflow that lacks its required capability', async () => {
+  const config = await readBusinessConfig();
+  config.capabilities = config.capabilities.filter((name) => name !== 'appointment.confirm');
+  assert.ok(validateBusinessConfig(config).some((issue) => issue.includes('requer a capacidade appointment.confirm')));
+});
+
 test('rejects malformed JSON configuration when loading from disk', async () => {
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
