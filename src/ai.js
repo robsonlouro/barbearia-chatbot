@@ -50,13 +50,13 @@ const tools = [
 ];
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
-function normalizeName(name) { return name || 'Cliente do Telegram'; }
+function normalizeName(name) { return name || 'Cliente'; }
 function isExplicitConfirmation(text) {
   const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
 }
 
-async function executeTool(name, args, { chatId, customerName, session, userText }) {
+async function executeTool(name, args, { identity, customerName, session, userText }) {
   if (name === 'consultar_horarios') {
     const service = serviceById(args.service_id);
     const date = parseDate(args.date);
@@ -66,7 +66,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(date);
     const slots = buildSlots(date, service.duration, busy);
     const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
-    await saveSession(chatId, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
+    await saveSession(identity, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
     return { ok: true, service: service.name, date: formatDate(date), resolvedDate: date.toISODate(), duration: service.duration, slots: available };
   }
 
@@ -78,7 +78,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(date);
     const validSlots = buildSlots(date, service.duration, busy).map((slot) => slot.toISO());
     if (!validSlots.includes(start.toISO())) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
-    await saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
+    await saveSession(identity, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
     return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
   }
 
@@ -90,8 +90,8 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(start.startOf('day'));
     const stillAvailable = buildSlots(start.startOf('day'), service.duration, busy).some((slot) => slot.toISO() === start.toISO());
     if (!stillAvailable) return { ok: false, message: 'Esse horário acabou de ser ocupado. Vou precisar consultar os horários novamente.' };
-    const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId });
-    await clearSession(chatId);
+    const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId: identity.externalId });
+    await clearSession(identity);
     return { ok: true, service: service.name, date: formatDate(start), time: formatTime(start), eventId: booking.id };
   }
 
@@ -109,7 +109,7 @@ Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço
 Estado atual da conversa: ${JSON.stringify(session)}`;
 }
 
-export async function answerWithAI({ chatId, text, customerName, session }) {
+export async function answerWithAI({ identity, text, customerName, session }) {
   if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
   const client = new OpenAI({ apiKey: config.openaiApiKey });
   const messages = [
@@ -131,13 +131,13 @@ export async function answerWithAI({ chatId, text, customerName, session }) {
     messages.push(message);
     if (!message.tool_calls?.length) {
       const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
-      await saveSession(chatId, { ...(await getSession(chatId)), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
+      await saveSession(identity, { ...(await getSession(identity)), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
       return reply;
     }
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { chatId, customerName, session, userText: text });
+      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
