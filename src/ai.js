@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { SERVICES } from './services.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { getAvailableSlots, isSlotAvailable, confirmBooking } from './booking.js';
 import { getSession, saveSession, clearSession } from './store.js';
 
 const tools = [
@@ -61,10 +61,10 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     const service = serviceById(args.service_id);
     const date = parseDate(args.date);
     if (!service || !date) return { ok: false, message: 'Serviço ou data inválidos.' };
-    if (date < DateTime.now().setZone(config.timezone).startOf('day')) return { ok: false, message: 'A data já passou.' };
-    if (date.weekday === 7) return { ok: false, message: 'A barbearia não abre aos domingos.' };
-    const busy = await listBusyEvents(date);
-    const slots = buildSlots(date, service.duration, busy);
+    let availability;
+    try { availability = await getAvailableSlots({ serviceId: service.id, date }); }
+    catch (error) { return { ok: false, message: error.message }; }
+    const slots = availability.slots;
     const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
     await saveSession(identity, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
     return { ok: true, service: service.name, date: formatDate(date), resolvedDate: date.toISODate(), duration: service.duration, slots: available };
@@ -75,9 +75,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     const start = DateTime.fromISO(args.start, { zone: config.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Serviço ou horário inválidos.' };
     const date = start.startOf('day');
-    const busy = await listBusyEvents(date);
-    const validSlots = buildSlots(date, service.duration, busy).map((slot) => slot.toISO());
-    if (!validSlots.includes(start.toISO())) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    if (!(await isSlotAvailable({ serviceId: service.id, start }))) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
     await saveSession(identity, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
     return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
   }
@@ -87,12 +85,11 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     const service = serviceById(session.serviceId);
     const start = DateTime.fromISO(session.pendingStart || '', { zone: config.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Não há um horário pendente para confirmar.' };
-    const busy = await listBusyEvents(start.startOf('day'));
-    const stillAvailable = buildSlots(start.startOf('day'), service.duration, busy).some((slot) => slot.toISO() === start.toISO());
-    if (!stillAvailable) return { ok: false, message: 'Esse horário acabou de ser ocupado. Vou precisar consultar os horários novamente.' };
-    const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId: identity.externalId });
+    let confirmed;
+    try { confirmed = await confirmBooking({ serviceId: service.id, start, customerName: normalizeName(customerName), chatId: identity.externalId }); }
+    catch (error) { return { ok: false, message: error.message || 'Não foi possível confirmar o agendamento.' }; }
     await clearSession(identity);
-    return { ok: true, service: service.name, date: formatDate(start), time: formatTime(start), eventId: booking.id };
+    return { ok: true, service: confirmed.service.name, date: formatDate(confirmed.start), time: formatTime(confirmed.start), eventId: confirmed.booking.id };
   }
 
   return { ok: false, message: 'Ferramenta desconhecida.' };
