@@ -143,3 +143,17 @@ Foi criado `src/business-registry.js` com `createBusinessRegistry({ runtimes, ro
 **Validação:** cinco testes do registry passaram localmente e `node --check` passou em `src/business-registry.js`. Os dois checks do GitHub Actions passaram no commit `f1329ee` (35 testes, nenhum falho). Consulte a cabeça atual ao retomar.
 
 **Próxima etapa:** projetar a identidade `business_id + channel + external_user_id` e adaptar o contrato do store com compatibilidade local e testes. Preparar uma proposta de migração Supabase, sem aplicá-la. Só então ligar o registry à composição dos handlers e configurar IDs reais de canal.
+
+### Atualização de estado — identidade e persistência por negócio
+
+`src/identity.js` agora oferece `businessIdentity(businessId, channel, externalId)`. `src/index.js` usa essa identidade para o runtime Telegram atual. `src/store.js` inclui `business_id` em consultas, upserts e exclusões; o estado salvo também registra o negócio. Chaves locais legadas são consideradas somente para `barbearia-classica`.
+
+`src/db.js` e `src/calendar.js` passam o negócio ao persistir agendamentos. `supabase/schema.sql` foi atualizado; a migração preparada em `supabase/migrations/202610240001_business_scope.sql` escopa sessões, clientes e agendamentos e restringe colisões de horário ao mesmo negócio.
+
+**Não executar a migração agora.** Ela atribui todos os registros legados a `barbearia-classica`; antes de aplicar, confirmar que essa hipótese corresponde aos dados do ambiente. A migração deve ocorrer antes do deploy do código que consulta/grava `business_id`. Nenhuma migração foi aplicada ou testada contra um banco.
+
+O registry de conta de canal ainda não está ligado ao handler. O bot continua usando o runtime padrão. Só habilite despacho multi-negócio depois de testar migração, sessão e identidade em conjunto, e de obter os IDs reais das contas Telegram/Instagram.
+
+**Validação local:** passaram 22 testes focados de identidade, registry, confirmação e handoff; `node --check` passou para os módulos alterados. Consulte os checks da cabeça atual antes de declarar aprovação. A CI completa e qualquer ambiente Supabase permanecem fora da validação local.
+
+**Próximo passo:** conferir CI e revisar o plano da migração com atenção ao backfill dos registros existentes; criar testes de persistência multi-negócio com backend simulado. Não aplicar a migração nem ligar o registry até essas validações estarem concluídas.
