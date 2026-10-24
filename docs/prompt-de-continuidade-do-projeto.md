@@ -67,7 +67,7 @@ A configuração versionada está conectada ao runtime atual e existe uma fábri
 - `src/services.js`, `src/booking.js`, `src/config.js`, `src/ai.js` e `src/index.js` usam a configuração para catálogo, agenda, moeda, prompt e capacidades.
 - `test/business-runtime.test.js` monta dois contextos no mesmo processo e verifica isolamento de fuso, agenda, catálogo, moeda e capacidades.
 
-21 testes focados passaram, além de verificações de sintaxe nos módulos alterados. Os dois jobs `test` do GitHub Actions passaram no commit `600d9e2`; as mudanças mais recentes do runtime ainda aguardam CI. As verificações locais usaram cópias atuais dos arquivos do branch, porque não há checkout local.
+21 testes focados passaram, além de verificações de sintaxe nos módulos alterados. Os dois jobs `test` do GitHub Actions passaram no commit `ebb18a2`. As verificações locais usaram cópias atuais dos arquivos do branch, porque não há checkout local.
 
 Limites atuais: a fábrica cria contextos independentes, mas o bot ainda usa o runtime padrão; handlers, booking e IA ainda não recebem o contexto por mensagem. O processo ainda atende um negócio, sessões não têm `business_id`, não existe roteamento de conta de canal, `src/ai.js` ainda depende do SDK OpenAI, capacidades de pedido ainda não estão habilitadas e variáveis de ambiente antigas podem sobrescrever valores JSON. PR #1 permanece draft e a migração do Supabase continua sem aplicação.
 
