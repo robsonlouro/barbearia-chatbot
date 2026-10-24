@@ -21,7 +21,7 @@ function scopedIdentity(value) {
 }
 
 function legacyLocalKeys(identity) {
-  if (identity.businessId !== BUSINESS.id) return [];
+  if (identity.businessId !== 'barbearia-classica') return [];
   const legacy = [`${identity.channel}:${identity.externalId}`];
   // Historical local Telegram sessions were also stored under the raw chat ID.
   if (identity.channel === 'telegram') legacy.push(identity.externalId);
