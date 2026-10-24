@@ -15,7 +15,11 @@ function writeLocal(data) { fs.writeFileSync(file, JSON.stringify(data, null, 2)
 export async function getSession(value) {
   const identity = normalizeIdentity(value);
   const key = identityKey(identity);
-  if (!supabase) return readLocal()[key] || { step: 'service' };
+  if (!supabase) {
+    const data = readLocal();
+    // Sessões locais antigas eram indexadas diretamente pelo Telegram chat ID.
+    return data[key] || (identity.channel === 'telegram' ? data[identity.externalId] : null) || { step: 'service' };
+  }
   const { data, error } = await supabase
     .from('conversation_sessions')
     .select('state')
@@ -31,7 +35,11 @@ export async function saveSession(value, session) {
   const key = identityKey(identity);
   const state = { ...session, updatedAt: new Date().toISOString() };
   if (!supabase) {
-    const data = readLocal(); data[key] = state; writeLocal(data); return;
+    const data = readLocal();
+    data[key] = state;
+    if (identity.channel === 'telegram') delete data[identity.externalId];
+    writeLocal(data);
+    return;
   }
   const row = {
     channel: identity.channel,
@@ -48,7 +56,11 @@ export async function clearSession(value) {
   const identity = normalizeIdentity(value);
   const key = identityKey(identity);
   if (!supabase) {
-    const data = readLocal(); delete data[key]; writeLocal(data); return;
+    const data = readLocal();
+    delete data[key];
+    if (identity.channel === 'telegram') delete data[identity.externalId];
+    writeLocal(data);
+    return;
   }
   const { error } = await supabase
     .from('conversation_sessions')
