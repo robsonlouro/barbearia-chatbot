@@ -71,11 +71,10 @@ bot.command('cancelar', async (ctx) => {
 
 // Comandos administrativos: os IDs autorizados ficam em TELEGRAM_HANDOFF_ADMIN_IDS.
 bot.command('responder', async (ctx) => {
+  if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
   const parsed = parseReplyCommand(ctx.match);
-  const match = String(ctx.match || '').trim().match(/^(\d+)\s+([\s\S]+)$/);
   if (!parsed) return ctx.reply('Uso: /responder CHAT_ID mensagem');
   const { chatId, message } = parsed;
-  const [, chatId, message] = match;
   const identity = telegramIdentity(chatId);
   const session = await getSession(identity);
   if (!activeHandoff(session)) return ctx.reply('Esse chat não está em atendimento humano ativo.');
@@ -92,9 +91,9 @@ bot.command('responder', async (ctx) => {
   }
 });
 
-  const chatId = parseResumeCommand(ctx.match);
+bot.command('retomar', async (ctx) => {
   if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
-  const chatId = String(ctx.match || '').trim().match(/^(\d+)$/)?.[1];
+  const chatId = parseResumeCommand(ctx.match);
   if (!chatId) return ctx.reply('Uso: /retomar CHAT_ID');
   const identity = telegramIdentity(chatId);
   const session = await getSession(identity);
@@ -108,7 +107,6 @@ bot.command('responder', async (ctx) => {
     console.error('Falha ao avisar cliente sobre retomada:', error);
     await ctx.reply(`Atendimento retomado no chat ${chatId}, mas não consegui avisar o cliente.`);
   }
-  await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
 });
 
 async function blockIfHandoff(ctx) {
