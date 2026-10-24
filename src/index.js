@@ -185,7 +185,7 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
     const confirmed = await bookingService.confirmBooking({ serviceId: session.serviceId, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
     await clearSession(identityFor(ctx));
     await ctx.answerCallbackQuery();
-    await ctx.reply(`Agendamento confirmado!\n\n${confirmed.service.name}\n${formatDate(confirmed.start)} às ${formatTime(confirmed.start)}\n\nAté lá!`);
+    await ctx.reply(`Agendamento confirmado!\n\n${confirmed.service.name}\n${formatDate(confirmed.start, businessRuntime)} às ${formatTime(confirmed.start)}\n\nAté lá!`);
   } catch (error) {
     console.error(error);
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
