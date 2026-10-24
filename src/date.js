@@ -1,14 +1,9 @@
 import { DateTime } from 'luxon';
-import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
-
-function timezoneFor(runtime) {
-  return runtime === defaultBusinessRuntime ? config.timezone : runtime.timezone;
-}
 
 export function parseDate(text, runtime = defaultBusinessRuntime) {
   const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-  const timezone = timezoneFor(runtime);
+  const timezone = runtime.timezone;
   const now = DateTime.now().setZone(timezone).startOf('day');
   if (value === 'hoje') return now;
   if (value === 'amanha') return now.plus({ days: 1 });
