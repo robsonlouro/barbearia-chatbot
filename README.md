@@ -20,7 +20,7 @@ npm start
 
 Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conversa natural, preencha `OPENAI_API_KEY`; o modelo padrão é `gpt-4o-mini`, econômico e suficiente para extração de serviço/data/horário e uso de ferramentas. O modelo pode ser trocado por `OPENAI_MODEL` sem alterar o código.
 
-Para o Calendar, habilite a Google Calendar API, crie uma Service Account, coloque seu JSON em `GOOGLE_SERVICE_ACCOUNT_JSON` e compartilhe o calendário com o `client_email` da Service Account com permissão de editar eventos.
+Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. A integração direta via Service Account continua disponível como alternativa.
 
 ## Personalização
 

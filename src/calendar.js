@@ -9,7 +9,30 @@ function getCalendar() {
   return google.calendar({ version: 'v3', auth });
 }
 
+async function appsScriptRequest(body) {
+  const response = await fetch(config.appsScriptUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...body, secret: config.appsScriptSecret }),
+  });
+  if (!response.ok) throw new Error(`Apps Script HTTP ${response.status}`);
+  const data = await response.json();
+  if (!data.ok) throw new Error(data.error || 'Erro no Apps Script');
+  return data;
+}
+
 export async function listBusyEvents(day) {
+  if (config.appsScriptUrl) {
+    const result = await appsScriptRequest({
+      action: 'listBusyEvents',
+      timeMin: day.startOf('day').toUTC().toISO(),
+      timeMax: day.endOf('day').toUTC().toISO(),
+    });
+    return (result.events || []).map((event) => ({
+      start: DateTime.fromISO(event.start, { zone: config.timezone }),
+      end: DateTime.fromISO(event.end, { zone: config.timezone }),
+    }));
+  }
   const calendar = getCalendar();
   const response = await calendar.events.list({
     calendarId: config.calendarId,
@@ -40,6 +63,15 @@ export function buildSlots(day, duration, busyEvents) {
 }
 
 export async function createBooking({ service, start, customerName, chatId }) {
+  if (config.appsScriptUrl) {
+    return appsScriptRequest({
+      action: 'createBooking',
+      summary: `${service.name} — ${customerName}`,
+      description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
+      start: start.toISO(),
+      end: start.plus({ minutes: service.duration }).toISO(),
+    });
+  }
   const calendar = getCalendar();
   const end = start.plus({ minutes: service.duration });
   const response = await calendar.events.insert({
