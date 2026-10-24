@@ -178,15 +178,6 @@ A estratégia sugerida é uma migração incremental:
 
 Cada etapa deve deixar o bot em estado executável e permitir comparar o comportamento anterior e o novo. Uma reescrita completa só faria sentido se a revisão encontrar limitações fundamentais que não possam ser isoladas com essa migração.
 
-### 11.10 Contextos de negócio independentes
-
-`src/business-runtime.js` introduz `createBusinessRuntime(definition)`. A fábrica valida a definição, cria uma cópia isolada e imutável e expõe catálogo, busca de serviços, moeda, fuso, agenda e capacidades como um objeto de runtime. Assim, dois contextos podem existir no mesmo processo sem dividir esses valores.
-
-`src/business.js` mantém `defaultBusinessRuntime` e o alias `BUSINESS` para não quebrar o código durante a migração. `src/services.js` ainda é uma fachada sobre esse runtime padrão. Portanto, o isolamento foi comprovado na fábrica, mas o bot inteiro ainda não despacha mensagens entre negócios. O próximo passo é passar o runtime explicitamente pelos módulos de data, agendamento, IA e handlers; só depois poderemos rotear contas de canal e escopar sessões por negócio.
-
-O teste `test/business-runtime.test.js` monta uma barbearia e uma pizzaria com dados diferentes no mesmo processo e verifica que fuso, horário, catálogo, moeda e capacidades não se misturam. Também verifica que alterações posteriores no objeto de entrada não modificam o runtime criado.
-
-**Validação realizada:** 21 testes focados passaram, incluindo três testes novos de runtime. As verificações de sintaxe dos módulos de runtime alterados também passaram. A CI do PR ainda será consultada para o commit atual.
 
 ## 10. Decisões pendentes e diário de desenvolvimento
 
@@ -381,7 +372,16 @@ A segunda fatia passou a usar a configuração em execução:
 - `src/index.js` usa a moeda configurada no resumo do agendamento.
 - `.env.example` e `README.md` documentam como selecionar a configuração.
 
-Esta etapa ainda executa **um negócio por processo**. `src/business-runtime.js` já cria contextos independentes com cópias imutáveis de configuração, catálogo, fuso, agenda, moeda e capacidades. `src/business.js` ainda exporta um runtime padrão e o alias `BUSINESS` para compatibilidade; handlers, agenda, data e IA ainda não recebem o contexto explicitamente. O estado da sessão não recebe `business_id`, o roteamento por conta de canal não existe, e `src/ai.js` continua usando o SDK OpenAI diretamente. A lista de capacidades habilitadas ainda não é um registro de executores; capacidades de pedido não estão implementadas.
+Esta etapa ainda executa **um negócio por processo**. `src/business-runtime.js` cria contextos independentes com cópias imutáveis de configuração, catálogo, fuso, agenda, moeda e capacidades. `src/business.js` mantém um runtime padrão e o alias `BUSINESS` para compatibilidade; handlers, agenda, data e IA ainda não recebem o contexto explicitamente. O estado da sessão não inclui `business_id`, o roteamento por conta de canal não existe, e `src/ai.js` ainda usa o SDK OpenAI diretamente. A lista de capacidades ainda não é um registro de executores, e capacidades de pedidos não estão habilitadas.
 
-**Validação realizada:** 18 testes focados passaram: sete de configuração, três de catálogo, quatro de identidade e quatro de handoff. Verificações de sintaxe passaram para `src/config.js`, `src/booking.js`, `src/calendar.js`, `src/ai.js` e `src/index.js`. As verificações locais usaram cópias dos arquivos atuais do branch porque não há checkout local. Os dois jobs `test` do PR também passaram no commit `5b61bea`; o workflow do PR instala dependências, verifica sintaxe e executa `npm test`. O teste local completo ainda não foi executado.
+**Validação realizada:** 21 testes focados passaram: configuração, runtime, catálogo, identidade por canal e handoff. Verificações de sintaxe passaram nos módulos de runtime alterados. Os testes locais usaram cópias atuais do branch porque não há checkout local. A CI do commit atual ainda será confirmada; o teste local completo não foi executado.
 
+### 11.10 Contextos de negócio independentes
+
+`src/business-runtime.js` introduz `createBusinessRuntime(definition)`. A fábrica valida a definição, cria uma cópia isolada e imutável e expõe catálogo, busca de serviços, moeda, fuso, agenda e capacidades como um objeto de runtime. Assim, dois contextos podem existir no mesmo processo sem dividir esses valores.
+
+`src/business.js` mantém `defaultBusinessRuntime` e o alias `BUSINESS` para não quebrar o código durante a migração. `src/services.js` ainda é uma fachada sobre esse runtime padrão. Portanto, o isolamento foi comprovado na fábrica, mas o bot inteiro ainda não despacha mensagens entre negócios. O próximo passo é passar o runtime explicitamente pelos módulos de data, agendamento, IA e handlers; só depois poderemos rotear contas de canal e escopar sessões por negócio.
+
+O teste `test/business-runtime.test.js` monta uma barbearia e uma pizzaria com dados diferentes no mesmo processo e verifica que fuso, horário, catálogo, moeda e capacidades não se misturam. Também verifica que alterações posteriores no objeto de entrada não modificam o runtime criado.
+
+**Validação realizada:** 21 testes focados passaram, incluindo três testes novos de runtime. As verificações de sintaxe dos módulos de runtime alterados também passaram. A CI do PR ainda será consultada para o commit atual.
