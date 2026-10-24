@@ -429,3 +429,30 @@ Essa ordem reduz a chance de o bot responder junto com a equipe, mas armazenamen
 `test/handoff-service.test.js` usa armazenamento e mensageria falsos e um relógio fixo. Os cinco testes verificam estado preservado, deduplicação, rollback após falha de notificação, resposta somente durante atendimento ativo e retomada com falha de entrega.
 
 **Validação:** os cinco testes do serviço passaram localmente; `node --check` passou para `src/index.js` e `src/handoff-service.js`. Os dois checks do GitHub Actions passaram no commit `4b8c850`, com 30 testes aprovados e nenhum falho. Nenhuma migração do Supabase foi aplicada; o PR continua aberto como draft.
+
+### 11.13 Registro de contas de canal para negócios
+
+Antes de um processo poder atender várias empresas, ele precisa identificar a conta de canal que recebeu a mensagem e escolher o runtime correto. A nova fábrica `createBusinessRegistry({ runtimes, routeConfig })` representa essa etapa sem ligar ainda os handlers a múltiplos negócios.
+
+O formato da definição de rotas é versionado e contém somente referências, nunca tokens ou segredos:
+
+```json
+{
+  "version": 1,
+  "routes": [
+    { "channel": "telegram", "channelAccountId": "bot-account-id", "businessId": "barbearia-classica" },
+    { "channel": "instagram", "channelAccountId": "page-account-id", "businessId": "pizzaria-centro" },
+    { "channel": "web", "channelAccountId": "site-widget-id", "businessId": "barbearia-classica" }
+  ]
+}
+```
+
+Os identificadores acima são ilustrativos; ainda não foi criado um arquivo de rotas ativo porque precisamos confirmar quais IDs os adaptadores Telegram, Instagram e web fornecerão e definir onde serão mantidos. O adaptador de canal deve converter o evento do fornecedor para um envelope que inclua `channel` e `channelAccountId`. O registro resolve esses valores para um runtime que já foi carregado e validado.
+
+A fábrica rejeita versão inválida, runtime duplicado, canal desconhecido, rota duplicada e referência a negócio sem runtime. Uma conta sem rota retorna `null`: não existe fallback para o negócio padrão, pois isso poderia expor catálogo ou atendimento da empresa errada. A lista de rotas fica congelada depois da criação do registro.
+
+Cinco testes em `test/business-registry.test.js` cobrem resolução para barbearia, pizzaria e futura conta web, ausência de fallback, duplicidade, referência quebrada, canal não suportado e congelamento da configuração.
+
+Este é apenas o componente de resolução. `src/index.js` ainda inicializa um único `defaultBusinessRuntime`, e a sessão continua identificada por canal e usuário externo. O próximo passo de segurança é definir e testar a identidade composta `businessId + channel + externalUserId` em toda leitura e gravação de sessão. Só depois o handler poderá usar a resolução por conta de canal. A migração Supabase deve ser preparada com compatibilidade e testes, mas permanece sem aplicação.
+
+**Validação desta fatia:** os cinco testes do registro passaram localmente e `node --check` passou para `src/business-registry.js`. A CI do commit de implementação está sendo verificada; o resultado será atualizado aqui antes de declarar a etapa concluída.
