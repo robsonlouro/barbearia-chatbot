@@ -114,7 +114,7 @@ function systemPrompt(session) {
   const catalog = BUSINESS.catalog.services
     .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${formatCurrency(service.price)})`)
     .join('; ');
-  return `Você é o atendente virtual de ${BUSINESS.displayName}. Sua persona é ${BUSINESS.assistant.persona}. Responda em ${BUSINESS.locale}, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${BUSINESS.timezone}.
+  return `Você é o atendente virtual de ${BUSINESS.displayName}. Sua persona é ${BUSINESS.assistant.persona}. Responda em ${BUSINESS.locale}, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${config.timezone}.
 
 Objetivo desta conversa: ${BUSINESS.workflow.goal}. Informações que podem ser necessárias: ${BUSINESS.workflow.collect.join(', ')}.
 Catálogo: ${catalog}.
