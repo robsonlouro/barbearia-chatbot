@@ -98,7 +98,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
 
 function systemPrompt(session) {
   const today = DateTime.now().setZone(config.timezone).toFormat('dd/LL/yyyy');
-  const instructions = BUSINESS.assistant.instructions.map((instruction) => `- ${instruction}`).join('\\n');
+  const instructions = BUSINESS.assistant.instructions.map((instruction) => `- ${instruction}`).join('\n');
   const catalog = BUSINESS.catalog.services
     .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${formatCurrency(service.price)})`)
     .join('; ');
