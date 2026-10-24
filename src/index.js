@@ -13,16 +13,100 @@ const bot = new Bot(config.telegramToken);
 const identityFor = (ctx) => telegramIdentity(ctx.chat.id);
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
+const isAdmin = (ctx) => config.handoffAdminIds.includes(String(ctx.from?.id));
+const adminListConfigured = () => config.handoffAdminIds.length > 0;
+const activeHandoff = (session) => Boolean(session?.handoff?.active);
+
+async function notifyAdmins(message) {
+  await Promise.all(config.handoffAdminIds.map((id) => bot.api.sendMessage(id, message)));
+}
 
 async function welcome(ctx) {
-  await clearSession(identityFor(ctx));
+  const identity = identityFor(ctx);
+  const session = await getSession(identity);
+  if (activeHandoff(session)) {
+    return ctx.reply('Seu atendimento está com uma pessoa da equipe. Ela responderá por aqui assim que possível.');
+  }
+  await clearSession(identity);
   await ctx.reply(`Olá! Eu sou o assistente da ${config.businessName}.\n\nQual serviço você deseja agendar?`, { reply_markup: serviceKeyboard() });
 }
 
 bot.command('start', welcome);
-bot.command('cancelar', async (ctx) => { await clearSession(identityFor(ctx)); await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.'); });
+
+bot.command('humano', async (ctx) => {
+  if (!adminListConfigured()) {
+    return ctx.reply('O atendimento humano ainda não está configurado. Tente novamente mais tarde.');
+  }
+  const identity = identityFor(ctx);
+  const session = await getSession(identity);
+  if (activeHandoff(session)) {
+    return ctx.reply('Seu atendimento já está encaminhado para a equipe. Ela responderá por aqui assim que possível.');
+  }
+  await saveSession(identity, {
+    ...session,
+    handoff: { active: true, startedAt: new Date().toISOString() },
+  });
+  const customerName = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Cliente';
+  await notifyAdmins(
+    `🙋 Pedido de atendimento humano\nCliente: ${customerName}\nChat ID: ${ctx.chat.id}\n\nResponda usando:\n/responder ${ctx.chat.id} sua mensagem\n\nPara devolver o atendimento ao bot:\n/retomar ${ctx.chat.id}`,
+  );
+  await ctx.reply('Encaminhei seu pedido para a equipe. Enquanto o atendimento humano estiver ativo, o assistente automático ficará em pausa.');
+});
+
+bot.command('cancelar', async (ctx) => {
+  const identity = identityFor(ctx);
+  const session = await getSession(identity);
+  if (activeHandoff(session)) {
+    return ctx.reply('Seu atendimento está com uma pessoa da equipe. Peça a ela para encerrar o atendimento humano antes de reiniciar o agendamento.');
+  }
+  await clearSession(identity);
+  await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.');
+});
+
+// Comandos administrativos: os IDs autorizados ficam em TELEGRAM_HANDOFF_ADMIN_IDS.
+bot.command('responder', async (ctx) => {
+  if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
+  const match = String(ctx.match || '').trim().match(/^(\d+)\s+([\s\S]+)$/);
+  if (!match) return ctx.reply('Uso: /responder CHAT_ID mensagem');
+  const [, chatId, message] = match;
+  const identity = telegramIdentity(chatId);
+  const session = await getSession(identity);
+  if (!activeHandoff(session)) return ctx.reply('Esse chat não está em atendimento humano ativo.');
+  try {
+    await bot.api.sendMessage(chatId, message);
+    await saveSession(identity, {
+      ...session,
+      handoff: { ...session.handoff, lastAdminReplyAt: new Date().toISOString() },
+    });
+    await ctx.reply(`Mensagem enviada para o chat ${chatId}.`);
+  } catch (error) {
+    console.error('Falha ao encaminhar resposta humana:', error);
+    await ctx.reply('Não consegui enviar a mensagem. Confira o Chat ID e se o cliente já iniciou uma conversa com o bot.');
+  }
+});
+
+bot.command('retomar', async (ctx) => {
+  if (!isAdmin(ctx)) return ctx.reply('Você não tem permissão para usar esse comando.');
+  const chatId = String(ctx.match || '').trim().match(/^(\d+)$/)?.[1];
+  if (!chatId) return ctx.reply('Uso: /retomar CHAT_ID');
+  const identity = telegramIdentity(chatId);
+  const session = await getSession(identity);
+  if (!activeHandoff(session)) return ctx.reply('Esse chat não está em atendimento humano ativo.');
+  const { handoff, ...rest } = session;
+  await saveSession(identity, { ...rest, handoff: { active: false, endedAt: new Date().toISOString() } });
+  await bot.api.sendMessage(chatId, 'O atendimento automático foi retomado. Você pode continuar por aqui ou digitar /start para iniciar um novo agendamento.');
+  await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
+});
+
+async function blockIfHandoff(ctx) {
+  const session = await getSession(identityFor(ctx));
+  if (!activeHandoff(session)) return false;
+  await ctx.answerCallbackQuery({ text: 'Este atendimento está com uma pessoa da equipe.' });
+  return true;
+}
 
 bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
+  if (await blockIfHandoff(ctx)) return;
   const service = SERVICES.find((item) => item.id === ctx.match[1]);
   if (!service) return ctx.answerCallbackQuery({ text: 'Serviço não encontrado.' });
   await saveSession(identityFor(ctx), { step: 'date', serviceId: service.id, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
@@ -32,6 +116,7 @@ bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
 
 async function showSlots(ctx, date) {
   const session = await getSession(identityFor(ctx));
+  if (activeHandoff(session)) return ctx.reply('Seu atendimento está com uma pessoa da equipe. Ela responderá por aqui assim que possível.');
   const service = SERVICES.find((item) => item.id === session.serviceId);
   if (!service) return welcome(ctx);
   if (!date || !date.isValid) return ctx.reply('Não entendi essa data. Use DD/MM ou os botões abaixo.', { reply_markup: dateKeyboard() });
@@ -48,11 +133,13 @@ async function showSlots(ctx, date) {
 }
 
 bot.callbackQuery(/^date:(.+)$/, async (ctx) => {
+  if (await blockIfHandoff(ctx)) return;
   await ctx.answerCallbackQuery();
   try { await showSlots(ctx, parseDate(ctx.match[1])); } catch (error) { console.error(error); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
 });
 
 bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
+  if (await blockIfHandoff(ctx)) return;
   const session = await getSession(identityFor(ctx));
   const service = SERVICES.find((item) => item.id === session.serviceId);
   const start = DateTime.fromISO(ctx.match[1], { zone: config.timezone });
@@ -64,12 +151,14 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
 });
 
 bot.callbackQuery('confirm:no', async (ctx) => {
+  if (await blockIfHandoff(ctx)) return;
   await ctx.answerCallbackQuery();
   const session = await getSession(identityFor(ctx));
   await showSlots(ctx, DateTime.fromISO(session.date, { zone: config.timezone }));
 });
 
 bot.callbackQuery('confirm:yes', async (ctx) => {
+  if (await blockIfHandoff(ctx)) return;
   const session = await getSession(identityFor(ctx));
   try {
     const start = DateTime.fromISO(session.start, { zone: config.timezone });
@@ -86,11 +175,25 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
 
 bot.on('message:text', async (ctx) => {
   const text = ctx.message.text.trim();
-  const session = await getSession(identityFor(ctx));
+  // Comandos não tratados acima não devem cair no fluxo de conversa da IA.
+  if (text.startsWith('/')) return;
+  const identity = identityFor(ctx);
+  const session = await getSession(identity);
+  if (activeHandoff(session)) {
+    const customerName = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Cliente';
+    if (adminListConfigured()) {
+      try {
+        await notifyAdmins(`💬 Mensagem durante atendimento humano\nCliente: ${customerName}\nChat ID: ${ctx.chat.id}\nMensagem: ${text}\n\nResponder: /responder ${ctx.chat.id} sua mensagem`);
+      } catch (error) {
+        console.error('Falha ao notificar equipe sobre mensagem do cliente:', error);
+      }
+    }
+    return; // Não executar IA nem fluxo guiado durante o handoff.
+  }
   if (config.openaiApiKey) {
     try {
       const reply = await answerWithAI({
-        identity: identityFor(ctx),
+        identity,
         text,
         customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '),
         session,
@@ -104,7 +207,7 @@ bot.on('message:text', async (ctx) => {
   if (session.step === 'service') {
     const service = findService(text);
     if (service) {
-      await saveSession(identityFor(ctx), { ...session, step: 'date', serviceId: service.id, customerName: ctx.from.first_name });
+      await saveSession(identity, { ...session, step: 'date', serviceId: service.id, customerName: ctx.from.first_name });
       return ctx.reply(`Você escolheu ${service.name} (${service.duration} min). Para qual dia?`, { reply_markup: dateKeyboard() });
     }
     return welcome(ctx);
@@ -114,7 +217,7 @@ bot.on('message:text', async (ctx) => {
     if (!date) return ctx.reply('Digite uma data como 25/10 ou use os botões abaixo.', { reply_markup: dateKeyboard() });
     try { return await showSlots(ctx, date); } catch (error) { console.error(error); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
   }
-  await ctx.reply('Use /start para iniciar um novo agendamento ou /cancelar para sair.');
+  await ctx.reply('Use /start para iniciar um novo agendamento, /humano para falar com a equipe ou /cancelar para sair.');
 });
 
 bot.catch((error) => console.error('Bot error:', error));
