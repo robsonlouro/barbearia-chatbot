@@ -57,7 +57,8 @@ function createTools(runtime) {
     },
   },
 ];
-  return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));\n}
+  return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));
+}
 
 function normalizeName(name) { return name || 'Cliente'; }
 export function isExplicitConfirmation(text) {
