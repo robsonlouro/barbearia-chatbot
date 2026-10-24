@@ -385,3 +385,20 @@ Esta etapa ainda executa **um negócio por processo**. `src/business-runtime.js`
 O teste `test/business-runtime.test.js` monta uma barbearia e uma pizzaria com dados diferentes no mesmo processo e verifica que fuso, horário, catálogo, moeda e capacidades não se misturam. Também verifica que alterações posteriores no objeto de entrada não modificam o runtime criado.
 
 **Validação realizada:** 21 testes focados passaram, incluindo três testes novos de runtime. As verificações de sintaxe dos módulos de runtime alterados também passaram. A CI do PR ainda será consultada para o commit atual.
+
+### 11.11 Runtime explícito em datas e agendamento
+
+A terceira fatia começou a remover a dependência implícita do negócio padrão nos serviços de data e reserva:
+
+- `src/date.js` aceita um runtime para interpretar datas no fuso do negócio e formatar a data no idioma configurado. O runtime padrão continua como valor de compatibilidade.
+- `src/booking-service.js` cria um serviço de agendamento a partir de um runtime e de um adaptador de calendário injetado. A validação de dias fechados, catálogo, horário e capacidade passa a usar esse contexto.
+- `src/booking.js` compõe esse serviço com o runtime padrão para preservar a interface antiga durante a migração.
+- `src/calendar.js` aceita o runtime para montar horários, aplicar fuso e criar eventos. As credenciais e o identificador do calendário ainda vêm da configuração global do processo.
+- `src/index.js` passa o runtime padrão explicitamente ao fluxo guiado do Telegram: seleção de serviço, validação de data, consulta de disponibilidade, resumo e gravação do agendamento.
+- `src/ai.js` monta catálogo e ferramentas a partir das capacidades do runtime e usa o serviço de agendamento injetado. Antes de gravar, exige uma confirmação inequívoca na mensagem recebida e revalida o horário.
+
+O helper de confirmação foi coberto em `test/ai-confirmation.test.js`: respostas afirmativas claras são aceitas; horários isolados e frases ambíguas não são. `test/booking-runtime.test.js` verifica datas, horários, catálogo e serviço de agendamento com dois runtimes independentes e um calendário falso, sem depender de um serviço externo.
+
+Esta etapa ainda não implementa despacho por negócio. `src/index.js` escolhe `defaultBusinessRuntime`, então o processo continua atendendo um negócio por vez. Os handlers de sessão ainda não selecionam runtime pela conta de canal; o armazenamento não foi migrado para incluir `business_id`. Além disso, o calendário ainda lê credenciais e ID de calendário globais, e a IA continua usando o SDK OpenAI diretamente. São limitações deliberadamente visíveis para não confundir injeção de contexto com isolamento multi-tenant concluído.
+
+**Validação desta etapa:** os dois commits mais recentes são `6894979` (runtime no fluxo guiado e fuso na confirmação) e `8f1dd67` (teste da confirmação explícita). O GitHub Actions estava em execução para o commit `8f1dd67` no momento da atualização; o resultado será confirmado antes de declarar a suíte aprovada. Nenhuma migração do Supabase foi aplicada e o PR permanece draft.
