@@ -128,6 +128,6 @@ Para continuar a migração gradual e preparar testes de composição, o fluxo d
 
 **Decisão e limite:** solicitações ativam o estado persistido antes de notificar a equipe e revertem caso ninguém receba. Retomadas desativam o estado antes de avisar o cliente; se o aviso falhar, a automação permanece retomada e isso é informado ao atendente. Persistência e Telegram ainda não são uma transação única; concorrência entre múltiplas instâncias, idempotência e outbox ficam para uma etapa própria.
 
-**Validação local desta etapa:** os cinco testes de `test/handoff-service.test.js` passaram; `node --check` passou para `src/index.js` e `src/handoff-service.js`. Consulte a CI na cabeça atual da branch; nenhuma migração foi aplicada e o PR #1 continua draft.
+**Validação local desta etapa:** os cinco testes de `test/handoff-service.test.js` passaram; `node --check` passou para `src/index.js` e `src/handoff-service.js`. Os dois checks do GitHub Actions passaram no commit `4b8c850` (30 testes, nenhum falho). Confira a cabeça atual ao retomar; nenhuma migração foi aplicada e o PR #1 continua draft.
 
 **Próxima fatia sugerida:** desenhar e validar o registro que associa conta de canal a negócio (`channel + channel_account_id → business_id`) antes de implementar roteamento. Esse contrato é pré-requisito para adicionar Instagram e chat web com isolamento de sessões; a migração de banco deve ser preparada e testada, mas não aplicada sem nova decisão.
