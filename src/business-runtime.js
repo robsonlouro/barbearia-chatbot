@@ -13,7 +13,7 @@ function normalize(value) {
 export function createBusinessRuntime(definition) {
   const issues = validateBusinessConfig(definition);
   if (issues.length) {
-    throw new Error(`Configuração do negócio inválida:\\n- ${issues.join('\\n- ')}`);
+    throw new Error('Configuração do negócio inválida:\\n- ' + issues.join('\\n- '));
   }
 
   const business = deepFreeze(JSON.parse(JSON.stringify(definition)));
