@@ -201,3 +201,154 @@ A cada etapa de desenvolvimento, o manuscrito deve explicar:
 - limitações conhecidas e próximos passos.
 
 As decisões serão marcadas como **proposta**, **aprovada** ou **implementada** para distinguir arquitetura em discussão de comportamento já existente no código.
+
+
+## 11. Contratos técnicos iniciais da plataforma
+
+**Estado:** baseline de projeto para orientar a primeira fatia; será validado contra o código e ajustado com evidências. Não é uma autorização para misturar toda a lógica de negócio nos handlers existentes.
+
+A arquitetura fica mais fácil de implementar quando cada parte troca dados por contratos explícitos. Esses contratos não pertencem a um provedor específico de IA, mensageria ou agenda.
+
+### 11.1 Definição versionada do negócio
+
+Cada negócio tem uma definição de configuração identificada por `business_id` e `version`. A configuração contém dados e políticas; não contém código arbitrário. Segredos de APIs ficam fora do arquivo, em configuração protegida do ambiente ou em um cofre de segredos.
+
+Exemplo conceitual:
+
+```json
+{
+  "id": "barbearia-centro",
+  "version": 1,
+  "displayName": "Barbearia Centro",
+  "locale": "pt-BR",
+  "timezone": "America/Sao_Paulo",
+  "assistant": {
+    "persona": "atendente cordial e direto",
+    "instructions": [
+      "Ajude a pessoa a escolher um serviço e horário.",
+      "Pergunte apenas o que estiver faltando."
+    ]
+  },
+  "catalog": {
+    "services": [
+      {
+        "id": "corte",
+        "name": "Corte masculino",
+        "durationMinutes": 45,
+        "price": 40
+      }
+    ]
+  },
+  "policies": {
+    "requireCustomerConfirmation": true
+  },
+  "workflow": {
+    "goal": "agendar",
+    "collect": ["service", "date", "time"]
+  },
+  "capabilities": [
+    "availability.check",
+    "appointment.prepare",
+    "appointment.confirm",
+    "human_handoff.request"
+  ]
+}
+```
+
+O baseline é JSON versionado no repositório, validado antes de ser carregado. JSON é menos permissivo que YAML e pode ser lido nativamente pelo runtime JavaScript; um schema explícito detecta referências e valores inválidos. Se no futuro a edição manual por pessoas não técnicas se tornar requisito, podemos avaliar YAML ou um painel sem alterar o formato interno que o motor consome. Esta escolha favorece validação e simplicidade inicial; sua ergonomia será reavaliada com uso real.
+
+As ligações entre conta de canal e negócio são configuração operacional separada da definição comercial. Tokens e segredos nunca entram no arquivo do negócio.
+
+### 11.2 Mensagem de entrada normalizada
+
+Cada adaptador converte os eventos recebidos para um envelope comum. Em TypeScript conceitual:
+
+```ts
+type InboundMessage = {
+  businessId: string;
+  channel: "telegram" | "instagram" | "web";
+  channelAccountId: string;
+  externalUserId: string;
+  conversationId: string;
+  text?: string;
+  attachments?: Array<{ type: string; url?: string; metadata?: object }>;
+  receivedAt: string;
+  metadata: object;
+};
+```
+
+O motor usa `businessId` para carregar a configuração, mas não interpreta payloads específicos do Telegram, Instagram ou navegador. Cada adaptador também converte a resposta comum do motor para o formato apropriado ao canal.
+
+### 11.3 Estado da conversa
+
+O estado persistido é separado do histórico em linguagem natural. O histórico dá contexto ao modelo; o estado estruturado é a fonte confiável dos dados reunidos e das ações em andamento.
+
+```ts
+type ConversationState = {
+  businessId: string;
+  configVersion: number;
+  channel: string;
+  externalUserId: string;
+  conversationId: string;
+  status: "active" | "human_handoff" | "closed";
+  collected: Record<string, unknown>;
+  pendingAction?: {
+    id: string;
+    capability: string;
+    arguments: object;
+    summary: object;
+    status: "awaiting_customer" | "awaiting_staff" | "executing";
+  };
+  history: Array<{ role: string; content: string }>;
+};
+```
+
+A chave lógica de uma conversa inclui `businessId + channel + externalUserId + conversationId`. O uso de `configVersion` permite que uma sessão continue interpretando o fluxo sob uma versão conhecida, ou que passe por migração explícita quando necessário.
+
+### 11.4 Capacidades
+
+Uma capacidade tem nome estável, descrição, schema de entrada, categoria de risco e executor. O modelo pode solicitar uma capacidade permitida; o executor valida novamente os argumentos e o contexto.
+
+Categorias iniciais:
+
+- **Consulta:** leitura, como consultar horários ou procurar itens do catálogo.
+- **Preparação:** calcula uma proposta sem causar efeito externo, como compor pedido ou resumo de agendamento.
+- **Confirmação:** executa uma proposta já aprovada pelo cliente e, quando exigido, pela equipe.
+- **Handoff:** registra e roteia um pedido de atendimento humano.
+
+O motor recebe resultados estruturados e os transforma em resposta. A implementação de uma capacidade fica atrás de uma interface própria; adaptadores traduzem sua execução para Google Calendar, outro calendário, um sistema de pedidos ou outro fornecedor.
+
+### 11.5 Interface com modelos de IA
+
+O motor não deve importar diretamente o SDK de um fornecedor. Uma porta de modelo interna recebe instruções, histórico e descrições das capacidades permitidas, e devolve texto e solicitações estruturadas de capacidade. Um adaptador por provedor converte entre essa interface e a API escolhida.
+
+Conceitualmente:
+
+```ts
+type ModelRequest = {
+  instructions: string;
+  messages: Array<{ role: string; content: string }>;
+  capabilities: Array<{ name: string; description: string; inputSchema: object }>;
+};
+
+type ModelResponse = {
+  text?: string;
+  capabilityCalls?: Array<{ id: string; name: string; arguments: unknown }>;
+};
+```
+
+Mesmo quando um provedor não oferece chamada de função nativa, seu adaptador pode produzir a mesma resposta normalizada usando uma saída estruturada suportada por ele. O executor sempre verifica se a capacidade está liberada para o negócio e valida o schema antes de executá-la.
+
+### 11.6 Confirmação e idempotência
+
+Operações externas seguem a sequência:
+
+`solicitar → validar → preparar resumo → pedir confirmação → revalidar → executar → registrar resultado`
+
+O identificador de ação pendente impede que uma confirmação de uma reserva seja reutilizada para outra. Um identificador idempotente impede execução duplicada após repetição de mensagem ou falha de rede. Para ações que exigem equipe, o estado pendente registra essa aprovação separadamente.
+
+### 11.7 Ordem da migração
+
+A primeira fatia de implementação deve adicionar uma definição da barbearia e sua validação, mantendo o fluxo atual como comportamento de referência. Depois moveremos o catálogo e as regras para essa configuração, sempre com testes de regressão. Em seguida, introduziremos envelopes e capacidades por trás dos handlers atuais. A abstração do modelo e o novo canal serão etapas independentes, para que cada mudança possa ser verificada sem uma reescrita total.
+
+Nenhuma migração de banco será aplicada como parte desse trabalho. A necessidade de atualizar o schema multi-tenant será documentada e validada antes de qualquer aplicação.
