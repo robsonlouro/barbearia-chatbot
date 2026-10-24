@@ -1,11 +1,39 @@
 create extension if not exists pgcrypto;
 create extension if not exists btree_gist;
 
+-- A identidade da sessão é composta por canal + identificador externo.
+-- telegram_chat_id é mantido para compatibilidade com dados e consultas antigas.
 create table if not exists public.conversation_sessions (
-  telegram_chat_id text primary key,
+  telegram_chat_id text,
+  channel text not null default 'telegram',
+  channel_user_id text not null,
   state jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
+
+-- Migração aditiva para instalações que ainda usam telegram_chat_id como chave primária.
+alter table public.conversation_sessions add column if not exists channel text;
+alter table public.conversation_sessions add column if not exists channel_user_id text;
+update public.conversation_sessions set channel = 'telegram' where channel is null;
+update public.conversation_sessions set channel_user_id = telegram_chat_id where channel_user_id is null;
+alter table public.conversation_sessions alter column channel set default 'telegram';
+alter table public.conversation_sessions alter column channel set not null;
+alter table public.conversation_sessions alter column channel_user_id set not null;
+alter table public.conversation_sessions alter column telegram_chat_id drop not null;
+
+do $$
+begin
+  if exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.conversation_sessions'::regclass
+      and contype = 'p'
+  ) then
+    alter table public.conversation_sessions drop constraint conversation_sessions_pkey;
+  end if;
+end $$;
+
+alter table public.conversation_sessions
+  add constraint conversation_sessions_pkey primary key (channel, channel_user_id);
 
 create table if not exists public.customers (
   id uuid primary key default gen_random_uuid(),
