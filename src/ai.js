@@ -7,7 +7,7 @@ import { parseDate, formatDate, formatTime } from './date.js';
 import { getAvailableSlots, isSlotAvailable, confirmBooking } from './booking.js';
 import { getSession, saveSession, clearSession } from './store.js';
 
-const tools = [
+const toolCapabilityByName = {\n  consultar_horarios: 'availability.check',\n  selecionar_horario: 'appointment.prepare',\n  confirmar_agendamento: 'appointment.confirm',\n};\n\nconst tools = [
   {
     type: 'function',
     function: {
@@ -48,16 +48,14 @@ const tools = [
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
-];
-
-function serviceById(id) { return SERVICES.find((service) => service.id === id); }
+];\n\nconst enabledTools = tools.filter((tool) => BUSINESS.capabilities.includes(toolCapabilityByName[tool.function.name]));\n\nfunction serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente'; }
 function isExplicitConfirmation(text) {
   const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
 }
 
-async function executeTool(name, args, { identity, customerName, session, userText }) {
+async function executeTool(name, args, { identity, customerName, session, userText }) {\n  const capability = toolCapabilityByName[name];\n  if (!capability || !BUSINESS.capabilities.includes(capability)) {\n    return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };\n  }
   if (name === 'consultar_horarios') {
     const service = serviceById(args.service_id);
     const date = parseDate(args.date);
@@ -128,8 +126,8 @@ export async function answerWithAI({ identity, text, customerName, session }) {
     const response = await client.chat.completions.create({
       model: config.openaiModel,
       messages,
-      tools,
-      tool_choice: 'auto',
+      tools: enabledTools,
+      tool_choice: enabledTools.length ? 'auto' : 'none',
       temperature: 0.2,
       max_tokens: 350,
     });
