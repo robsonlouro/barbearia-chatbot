@@ -456,3 +456,24 @@ Cinco testes em `test/business-registry.test.js` cobrem resolução para barbear
 Este é apenas o componente de resolução. `src/index.js` ainda inicializa um único `defaultBusinessRuntime`, e a sessão continua identificada por canal e usuário externo. O próximo passo de segurança é definir e testar a identidade composta `businessId + channel + externalUserId` em toda leitura e gravação de sessão. Só depois o handler poderá usar a resolução por conta de canal. A migração Supabase deve ser preparada com compatibilidade e testes, mas permanece sem aplicação.
 
 **Validação desta fatia:** os cinco testes do registro passaram localmente e `node --check` passou para `src/business-registry.js`. Os dois checks do GitHub Actions passaram no commit `f1329ee`; a suíte completa teve 35 testes aprovados e nenhum falho.
+
+### 11.14 Identidade e persistência com escopo de negócio
+
+Um registro de rotas só é seguro quando as sessões e os dados resultantes usam o mesmo escopo. A identidade estruturada passou a ter três partes:
+
+```js
+businessIdentity('barbearia-classica', 'telegram', '123456');
+// { businessId: 'barbearia-classica', channel: 'telegram', externalId: '123456' }
+```
+
+`src/identity.js` preserva a leitura temporária de identidades antigas, mas fornece `businessIdentity` e cria uma chave que inclui o negócio. Assim, o mesmo ID externo no Telegram pode representar sessões diferentes para uma barbearia e uma pizzaria.
+
+`src/index.js` atribui o runtime padrão a cada identidade do fluxo Telegram. `src/store.js` usa `business_id + channel + channel_user_id` em consultas, gravações e exclusões do Supabase; o estado salvo também recebe `businessId`. No armazenamento local, a chave inclui negócio. A compatibilidade com chaves locais antigas é restrita ao negócio legado `barbearia-classica`, para não reutilizar uma sessão sem escopo em outra empresa.
+
+Os agendamentos também passam o ID do runtime a `src/db.js`. `supabase/schema.sql` representa o esquema completo atualizado, e `supabase/migrations/202610240001_business_scope.sql` prepara a migração aditiva para instalações existentes: atribui os registros antigos a `barbearia-classica`, altera a chave primária de sessões para três campos, escopa clientes e agendamentos e muda a restrição de sobreposição para considerar o negócio.
+
+**Pré-condição crítica:** antes de aplicar essa migração em qualquer ambiente, confirmar que todos os registros existentes realmente pertencem a `barbearia-classica`. A atribuição é intencionalmente explícita porque era o único negócio no modelo legado; não serve como inferência segura para uma instalação que já tenha dados de outras empresas. A migração não foi aplicada. Quando for autorizada, ela deve preceder o deploy do código que consulta ou grava `business_id`.
+
+A inclusão de negócio na sessão é um passo de isolamento, mas ainda não ativa múltiplos negócios no servidor. O Telegram continua ligado ao runtime padrão; o registro de rotas ainda não é consultado pelos handlers. Instagram e web também ainda não recebem envelopes normalizados.
+
+**Validação desta etapa:** 22 testes focados passaram localmente, incluindo identidade por negócio, registro de rotas e handoff; `node --check` passou para os módulos alterados. A CI da cabeça atual ainda será consultada. A migração SQL não foi aplicada nem executada contra um banco.
