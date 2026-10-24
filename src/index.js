@@ -18,7 +18,8 @@ const adminListConfigured = () => config.handoffAdminIds.length > 0;
 const activeHandoff = (session) => Boolean(session?.handoff?.active);
 
 async function notifyAdmins(message) {
-  await Promise.all(config.handoffAdminIds.map((id) => bot.api.sendMessage(id, message)));
+  const results = await Promise.allSettled(config.handoffAdminIds.map((id) => bot.api.sendMessage(id, message)));
+  return results.filter((result) => result.status === 'fulfilled').length;
 }
 
 async function welcome(ctx) {
@@ -47,9 +48,13 @@ bot.command('humano', async (ctx) => {
     handoff: { active: true, startedAt: new Date().toISOString() },
   });
   const customerName = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Cliente';
-  await notifyAdmins(
+  const notified = await notifyAdmins(
     `🙋 Pedido de atendimento humano\nCliente: ${customerName}\nChat ID: ${ctx.chat.id}\n\nResponda usando:\n/responder ${ctx.chat.id} sua mensagem\n\nPara devolver o atendimento ao bot:\n/retomar ${ctx.chat.id}`,
   );
+  if (!notified) {
+    await saveSession(identity, { ...session, handoff: { active: false, notificationFailedAt: new Date().toISOString() } });
+    return ctx.reply('Não consegui avisar a equipe agora. Tente novamente mais tarde ou entre em contato por outro canal.');
+  }
   await ctx.reply('Encaminhei seu pedido para a equipe. Enquanto o atendimento humano estiver ativo, o assistente automático ficará em pausa.');
 });
 
