@@ -59,26 +59,25 @@ A identidade da conversa deve incluir ao menos `business_id + channel + external
 
 A branch de trabalho contém o bot da barbearia, alterações anteriores de identidade por canal, sessões, agendamento compartilhado e handoff humano, além do manuscrito técnico.
 
-A configuração versionada já é carregada pelo runtime da barbearia, ainda como um negócio por processo:
+A configuração versionada está conectada ao runtime atual e existe uma fábrica de contextos isolados:
 
 - `businesses/barbearia-classica.v1.json`: nome, idioma, moeda, fuso, horário, catálogo, instruções, políticas e capacidades.
-- `src/business-config.js` e `src/business.js`: validação e carregamento, incluindo seleção por `BUSINESS_CONFIG_PATH`.
-- `src/services.js`, `src/booking.js`, `src/config.js`, `src/ai.js` e `src/index.js`: o fluxo usa catálogo, agenda, moeda e prompt configurados. As ferramentas de IA são filtradas pela lista de capacidades.
-- `.env.example` e `README.md`: documentação da configuração ativa.
-- `test/business-config.test.js` e `test/services.test.js`: cobertura de validação e catálogo.
-- `src/handoff.js`: parser corrigido para IDs positivos e negativos do Telegram.
+- `src/business-config.js` valida a definição; `src/business-runtime.js` cria um objeto de negócio validado, imutável e independente.
+- `src/business.js` mantém um runtime padrão compatível com o fluxo atual e permite carregar uma configuração por caminho.
+- `src/services.js`, `src/booking.js`, `src/config.js`, `src/ai.js` e `src/index.js` usam a configuração para catálogo, agenda, moeda, prompt e capacidades.
+- `test/business-runtime.test.js` monta dois contextos no mesmo processo e verifica isolamento de fuso, agenda, catálogo, moeda e capacidades.
 
-Validação neste estado: 18 testes focados passaram (configuração, serviços, identidade e handoff), assim como verificações de sintaxe nos módulos de runtime alterados. A checagem local utilizou arquivos atuais do branch porque não há checkout local. Os dois jobs `test` do GitHub Actions passaram para o commit `5b61bea`; o workflow verifica sintaxe e executa `npm test`. O teste local completo não foi executado.
+21 testes focados passaram, além de verificações de sintaxe nos módulos alterados. Os dois jobs `test` do GitHub Actions passaram no commit `600d9e2`; as mudanças mais recentes do runtime ainda aguardam CI. As verificações locais usaram cópias atuais dos arquivos do branch, porque não há checkout local.
 
-Limites atuais: o runtime carrega um único negócio por processo; sessões ainda não têm `business_id`; não existe roteamento de conta de canal por negócio; `src/ai.js` ainda depende diretamente do SDK OpenAI; capacidades de pedido ainda não estão habilitadas; variáveis de ambiente de negócio antigas ainda podem sobrescrever valores JSON. PR #1 permanece draft e a migração do Supabase continua sem aplicação.
+Limites atuais: a fábrica cria contextos independentes, mas o bot ainda usa o runtime padrão; handlers, booking e IA ainda não recebem o contexto por mensagem. O processo ainda atende um negócio, sessões não têm `business_id`, não existe roteamento de conta de canal, `src/ai.js` ainda depende do SDK OpenAI, capacidades de pedido ainda não estão habilitadas e variáveis de ambiente antigas podem sobrescrever valores JSON. PR #1 permanece draft e a migração do Supabase continua sem aplicação.
 
 
 
 ### Próximos passos
 
-1. Introduzir um contexto de execução de negócio explícito e substituir o singleton `BUSINESS` por dependências passadas ao runtime.
-2. Testar dois negócios simultaneamente no mesmo processo, garantindo que catálogo, fuso, prompt e capacidades não vazem entre eles.
-3. Adicionar `business_id` à identidade e persistência das conversas; preparar e testar a migração, sem aplicá-la.
+1. Passar o runtime explicitamente por serviços, datas, agenda, IA e handlers; manter a fachada padrão apenas durante a migração.
+2. Testar o fluxo de ponta a ponta com duas definições de negócio simultâneas no mesmo processo.
+3. Roteá-las por contas de canal e incluir `business_id` na identidade e persistência; preparar e testar a migração do banco, sem aplicá-la.
 4. Separar o contrato do provedor de IA do SDK atual.
 5. Criar o adaptador de canal comum e adicionar Instagram; avaliar web chat quando houver necessidade concreta.
 6. Remover gradualmente as substituições de negócio das variáveis de ambiente.
