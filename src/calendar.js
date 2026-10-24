@@ -1,6 +1,7 @@
 import { google } from 'googleapis';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
+import { defaultBusinessRuntime } from './business.js';
 import { upsertAppointment } from './db.js';
 
 function getCalendar() {
@@ -22,7 +23,7 @@ async function appsScriptRequest(body) {
   return data;
 }
 
-export async function listBusyEvents(day) {
+export async function listBusyEvents(day, runtime = defaultBusinessRuntime) {
   if (config.appsScriptUrl) {
     const result = await appsScriptRequest({
       action: 'listBusyEvents',
@@ -30,7 +31,7 @@ export async function listBusyEvents(day) {
       timeMax: day.endOf('day').toUTC().toISO(),
     });
     return (result.events || []).map((event) => ({
-      start: DateTime.fromISO(event.start, { zone: config.timezone }),
+      start: DateTime.fromISO(event.start, { zone: runtime.timezone }),
       end: DateTime.fromISO(event.end, { zone: config.timezone }),
     }));
   }
@@ -48,22 +49,22 @@ export async function listBusyEvents(day) {
   }));
 }
 
-export function buildSlots(day, duration, busyEvents) {
-  const [openHour, openMinute] = config.openingTime.split(':').map(Number);
-  const [closeHour, closeMinute] = config.closingTime.split(':').map(Number);
+export function buildSlots(day, duration, busyEvents, runtime = defaultBusinessRuntime) {
+  const [openHour, openMinute] = runtime.schedule.openingTime.split(':').map(Number);
+  const [closeHour, closeMinute] = runtime.schedule.closingTime.split(':').map(Number);
   let cursor = day.set({ hour: openHour, minute: openMinute, second: 0, millisecond: 0 });
   const closing = day.set({ hour: closeHour, minute: closeMinute, second: 0, millisecond: 0 });
   const slots = [];
   while (cursor.plus({ minutes: duration }) <= closing) {
     const end = cursor.plus({ minutes: duration });
     const overlaps = busyEvents.some((event) => cursor < event.end && end > event.start);
-    if (!overlaps && cursor > DateTime.now().setZone(config.timezone)) slots.push(cursor);
-    cursor = cursor.plus({ minutes: config.slotInterval });
+    if (!overlaps && cursor > DateTime.now().setZone(runtime.timezone)) slots.push(cursor);
+    cursor = cursor.plus({ minutes: runtime.schedule.slotIntervalMinutes });
   }
   return slots;
 }
 
-export async function createBooking({ service, start, customerName, chatId }) {
+export async function createBooking({ service, start, customerName, chatId }, runtime = defaultBusinessRuntime) {
   const end = start.plus({ minutes: service.duration });
   if (config.appsScriptUrl) {
     const booking = await appsScriptRequest({
@@ -82,7 +83,7 @@ export async function createBooking({ service, start, customerName, chatId }) {
     requestBody: {
       summary: `${service.name} — ${customerName}`,
       description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
-      start: { dateTime: start.toISO(), timeZone: config.timezone },
+      start: { dateTime: start.toISO(), timeZone: runtime.timezone },
       end: { dateTime: end.toISO(), timeZone: config.timezone },
     },
   });
