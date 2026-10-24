@@ -1,7 +1,7 @@
 create extension if not exists pgcrypto;
 create extension if not exists btree_gist;
 
--- A identidade da sessão é composta por canal + identificador externo.
+-- A identidade da sessão é composta por negócio + canal + identificador externo.
 -- telegram_chat_id é mantido para compatibilidade com dados e consultas antigas.
 create table if not exists public.conversation_sessions (
   business_id text not null,
