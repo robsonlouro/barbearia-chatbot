@@ -7,7 +7,13 @@ import { parseDate, formatDate, formatTime } from './date.js';
 import { getAvailableSlots, isSlotAvailable, confirmBooking } from './booking.js';
 import { getSession, saveSession, clearSession } from './store.js';
 
-const toolCapabilityByName = {\n  consultar_horarios: 'availability.check',\n  selecionar_horario: 'appointment.prepare',\n  confirmar_agendamento: 'appointment.confirm',\n};\n\nconst tools = [
+const toolCapabilityByName = {
+  consultar_horarios: 'availability.check',
+  selecionar_horario: 'appointment.prepare',
+  confirmar_agendamento: 'appointment.confirm',
+};
+
+const tools = [
   {
     type: 'function',
     function: {
@@ -48,14 +54,22 @@ const toolCapabilityByName = {\n  consultar_horarios: 'availability.check',\n  s
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
-];\n\nconst enabledTools = tools.filter((tool) => BUSINESS.capabilities.includes(toolCapabilityByName[tool.function.name]));\n\nfunction serviceById(id) { return SERVICES.find((service) => service.id === id); }
+];
+
+const enabledTools = tools.filter((tool) => BUSINESS.capabilities.includes(toolCapabilityByName[tool.function.name]));
+
+function serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente'; }
 function isExplicitConfirmation(text) {
   const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
 }
 
-async function executeTool(name, args, { identity, customerName, session, userText }) {\n  const capability = toolCapabilityByName[name];\n  if (!capability || !BUSINESS.capabilities.includes(capability)) {\n    return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };\n  }
+async function executeTool(name, args, { identity, customerName, session, userText }) {
+  const capability = toolCapabilityByName[name];
+  if (!capability || !BUSINESS.capabilities.includes(capability)) {
+    return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };
+  }
   if (name === 'consultar_horarios') {
     const service = serviceById(args.service_id);
     const date = parseDate(args.date);
