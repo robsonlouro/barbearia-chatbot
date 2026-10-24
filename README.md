@@ -22,6 +22,10 @@ Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conver
 
 Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. A integração direta via Service Account continua disponível como alternativa.
 
+## Supabase
+
+Crie um projeto gratuito no Supabase, abra o SQL Editor e execute `supabase/schema.sql`. No Render, configure `SUPABASE_URL` com a URL do projeto e `SUPABASE_SERVICE_ROLE_KEY` com a chave secreta `service_role`. Essa chave deve ficar somente nas variáveis protegidas do Render. Com essas variáveis, as sessões passam a ser persistidas no Supabase e cada agendamento confirmado é registrado na tabela `appointments`.
+
 ## Personalização
 
 - Serviços, duração, preço e aliases: `src/services.js`

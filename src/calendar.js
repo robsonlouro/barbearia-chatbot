@@ -1,6 +1,7 @@
 import { google } from 'googleapis';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
+import { upsertAppointment } from './db.js';
 
 function getCalendar() {
   if (!config.serviceAccountJson) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON não configurado.');
@@ -63,17 +64,19 @@ export function buildSlots(day, duration, busyEvents) {
 }
 
 export async function createBooking({ service, start, customerName, chatId }) {
+  const end = start.plus({ minutes: service.duration });
   if (config.appsScriptUrl) {
-    return appsScriptRequest({
+    const booking = await appsScriptRequest({
       action: 'createBooking',
       summary: `${service.name} — ${customerName}`,
       description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
       start: start.toISO(),
-      end: start.plus({ minutes: service.duration }).toISO(),
+      end: end.toISO(),
     });
+    await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: booking.id });
+    return booking;
   }
   const calendar = getCalendar();
-  const end = start.plus({ minutes: service.duration });
   const response = await calendar.events.insert({
     calendarId: config.calendarId,
     requestBody: {
@@ -83,5 +86,6 @@ export async function createBooking({ service, start, customerName, chatId }) {
       end: { dateTime: end.toISO(), timeZone: config.timezone },
     },
   });
+  await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: response.data.id });
   return { id: response.data.id, htmlLink: response.data.htmlLink };
 }

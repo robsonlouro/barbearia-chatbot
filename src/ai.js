@@ -66,7 +66,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(date);
     const slots = buildSlots(date, service.duration, busy);
     const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
-    saveSession(chatId, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
+    await saveSession(chatId, { ...session, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
     return { ok: true, service: service.name, date: formatDate(date), resolvedDate: date.toISODate(), duration: service.duration, slots: available };
   }
 
@@ -78,7 +78,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(date);
     const validSlots = buildSlots(date, service.duration, busy).map((slot) => slot.toISO());
     if (!validSlots.includes(start.toISO())) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
-    saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
+    await saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
     return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
   }
 
@@ -91,7 +91,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const stillAvailable = buildSlots(start.startOf('day'), service.duration, busy).some((slot) => slot.toISO() === start.toISO());
     if (!stillAvailable) return { ok: false, message: 'Esse horário acabou de ser ocupado. Vou precisar consultar os horários novamente.' };
     const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId });
-    clearSession(chatId);
+    await clearSession(chatId);
     return { ok: true, service: service.name, date: formatDate(start), time: formatTime(start), eventId: booking.id };
   }
 
@@ -131,7 +131,7 @@ export async function answerWithAI({ chatId, text, customerName, session }) {
     messages.push(message);
     if (!message.tool_calls?.length) {
       const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
-      saveSession(chatId, { ...getSession(chatId), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
+      await saveSession(chatId, { ...(await getSession(chatId)), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
       return reply;
     }
     for (const toolCall of message.tool_calls) {

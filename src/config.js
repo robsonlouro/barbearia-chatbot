@@ -10,6 +10,8 @@ export const config = {
   telegramToken: required('TELEGRAM_BOT_TOKEN'),
   openaiApiKey: process.env.OPENAI_API_KEY || '',
   openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+  supabaseUrl: process.env.SUPABASE_URL || '',
+  supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   appsScriptUrl: process.env.GOOGLE_APPS_SCRIPT_URL || '',
   appsScriptSecret: process.env.GOOGLE_APPS_SCRIPT_SECRET || '',
   calendarId: process.env.GOOGLE_CALENDAR_ID || 'primary',

@@ -1,0 +1,47 @@
+create extension if not exists pgcrypto;
+create extension if not exists btree_gist;
+
+create table if not exists public.conversation_sessions (
+  telegram_chat_id text primary key,
+  state jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.customers (
+  id uuid primary key default gen_random_uuid(),
+  telegram_chat_id text unique,
+  name text not null,
+  phone text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.appointments (
+  id uuid primary key default gen_random_uuid(),
+  telegram_chat_id text not null,
+  customer_name text not null,
+  service_id text not null,
+  service_name text not null,
+  start_at timestamptz not null,
+  end_at timestamptz not null,
+  status text not null default 'confirmed' check (status in ('pending', 'confirmed', 'cancelled')),
+  google_event_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint appointments_valid_range check (end_at > start_at)
+);
+
+create index if not exists appointments_start_idx on public.appointments (start_at);
+create index if not exists appointments_chat_idx on public.appointments (telegram_chat_id);
+
+alter table public.appointments drop constraint if exists appointments_no_overlap;
+alter table public.appointments add constraint appointments_no_overlap
+  exclude using gist (tstzrange(start_at, end_at, '[)') with &&)
+  where (status in ('pending', 'confirmed'));
+
+alter table public.conversation_sessions enable row level security;
+alter table public.customers enable row level security;
+alter table public.appointments enable row level security;
+
+-- O bot usa a chave service_role exclusivamente no Render. Ela ignora RLS;
+-- nenhum segredo deve ser colocado no código do repositório.
