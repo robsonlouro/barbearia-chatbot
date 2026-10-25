@@ -71,7 +71,7 @@ test('rejects order workflows until order capabilities are implemented', async (
   config.catalog.products = [{ id: 'pizza', name: 'Pizza', price: 50 }];
 
   const issues = validateBusinessConfig(config);
-  assert.ok(issues.some((issue) => issue.includes('workflow.goal=order ainda não é suportado')));
+  assert.ok(issues.some((issue) => issue.includes('workflow.goal=order ainda não está habilitado')));
 });
 
 test('does not allow appointment config to disable explicit customer confirmation', async () => {
