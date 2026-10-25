@@ -532,3 +532,14 @@ Os testes de `business-config` verificam a rejeição do fluxo de pedidos ainda 
 
 
 **Validação desta etapa:** workflow `Tests` passou para `b223d486161632da96086fe58439c9ffc788e1dc`; `node --check src/index.js` passou e os 55 testes passaram (0 falhas). Esta validação cobre o estado imediatamente anterior a esta atualização documental.
+
+
+### 11.19 Preparar um rascunho de pedido com preços confiáveis
+
+O primeiro bloco de pedidos é `src/order-draft.js`. Ele recebe uma lista pequena de `{ productId, quantity }`, procura cada produto no runtime imutável do negócio e calcula os valores usando o preço do catálogo. A IA não fornece preço; se tentar incluir `unitPrice` ou outro campo de linha, o serviço rejeita a entrada. IDs desconhecidos e quantidades fora de 1 a 99 também são recusados.
+
+O total é somado em unidades mínimas da moeda (por exemplo, centavos para BRL) para evitar acumular erros de ponto flutuante. O serviço devolve uma estrutura congelada com negócio, versão da configuração, moeda, linhas e total. Como ainda não há persistência, o resultado é somente um rascunho em memória; executar a função não grava, cobra nem envia nada.
+
+O runtime agora expõe `products`, `findProduct` e `findProductById`, seguindo o padrão já usado para serviços. Isso mantém busca e catálogo isolados por runtime. Os testes cobrem total confiável, entrada malformada, imutabilidade e tentativa de usar produto da pizzaria no runtime da barbearia.
+
+**Limite deliberado:** `workflow.goal=order` continua desabilitado e `order.prepare` ainda não está exposto às ferramentas da IA. Antes disso, precisamos definir confirmação vinculada ao resumo, entrega/retirada, campos necessários, persistência e um adaptador de pedidos. Esse recorte constrói e testa a regra de domínio sem sugerir que já existe um fluxo de venda completo.
