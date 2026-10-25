@@ -148,9 +148,14 @@ export function createHumanApprovalService({
       });
       if (result === undefined || result === null) throw new Error('O executor não retornou um resultado válido.');
     } catch (error) {
+      // Só é seguro liberar retry se o executor provar que nenhum efeito externo ocorreu.
+      // Erros de timeout/rede são ambíguos: o fornecedor pode ter concluído a ação.
+      if (error?.safeToRetry !== true) {
+        return { status: 'execution_uncertain', approvalId };
+      }
       await repository.release(approvalId, {
         failedAt: isoNow(now),
-        error: error?.message || 'Falha desconhecida ao executar a ação aprovada.',
+        error: error?.message || 'O executor confirmou que a ação não foi executada.',
       });
       return { status: 'execution_failed', approvalId };
     }
