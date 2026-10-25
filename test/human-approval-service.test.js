@@ -199,7 +199,9 @@ test('releases a failed execution for an idempotent retry', async () => {
   const h = await setup({
     execute: async () => {
       attempts += 1;
-      if (attempts === 1) throw new Error('agenda temporariamente indisponível');
+      if (attempts === 1) {
+        throw Object.assign(new Error('agenda indisponível antes da execução'), { safeToRetry: true });
+      }
       return { bookingId: 'booking-2' };
     },
   });
@@ -218,6 +220,31 @@ test('releases a failed execution for an idempotent retry', async () => {
     decision: 'approve',
   })).status, 'approved');
   assert.equal(attempts, 2);
+});
+
+test('keeps an approval locked when executor failure may have happened after the external action', async () => {
+  let attempts = 0;
+  const h = await setup({
+    execute: async () => {
+      attempts += 1;
+      throw new Error('timeout: resultado externo desconhecido');
+    },
+  });
+  await requestApproval(h);
+
+  assert.deepEqual(await h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  }), { status: 'execution_uncertain', approvalId: 'approval-1' });
+  assert.equal(h.records.get('approval-1').status, 'processing');
+
+  assert.deepEqual(await h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  }), { status: 'not_pending' });
+  assert.equal(attempts, 1);
 });
 
 test('does not leave a silently pending approval when no approver is notified', async () => {
