@@ -476,4 +476,4 @@ Os agendamentos também passam o ID do runtime a `src/db.js`. `supabase/schema.s
 
 A inclusão de negócio na sessão é um passo de isolamento, mas ainda não ativa múltiplos negócios no servidor. O Telegram continua ligado ao runtime padrão; o registro de rotas ainda não é consultado pelos handlers. Instagram e web também ainda não recebem envelopes normalizados.
 
-**Validação desta etapa:** 26 testes focados passaram localmente, incluindo identidade, registro de rotas, sessão Supabase simulada, confirmação e handoff; `node --check` passou para os módulos alterados. A CI da cabeça atual ainda será consultada. A migração SQL não foi aplicada nem executada contra um banco.
+**Validação desta etapa:** 26 testes focados passaram localmente, incluindo identidade, registro de rotas, sessão Supabase simulada, confirmação e handoff; `node --check` passou para os módulos alterados. Os dois checks do GitHub Actions passaram no commit `d0650d8`: 41 testes aprovados, nenhum falho. A migração SQL não foi aplicada nem executada contra um banco.
