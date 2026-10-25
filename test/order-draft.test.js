@@ -51,8 +51,8 @@ test('rejects empty orders, unknown products, and invalid quantities', async () 
 
   assert.throws(() => orders.prepareOrder({ items: [] }), /ao menos um produto/);
   assert.throws(() => orders.prepareOrder({ items: [{ productId: 'missing', quantity: 1 }] }), /Produto não encontrado/);
-  assert.throws(() => orders.prepareOrder({ items: [{ productId: 'pizza-marguerita', quantity: 0 } }), /quantity deve ser/);
-  assert.throws(() => orders.prepareOrder({ items: [{ productId: 'pizza-marguerita', quantity: 100 } }), /quantity deve ser/);
+  assert.throws(() => orders.prepareOrder({ items: [{ productId: 'pizza-marguerita', quantity: 0 }] }), /quantity deve ser/);
+  assert.throws(() => orders.prepareOrder({ items: [{ productId: 'pizza-marguerita', quantity: 100 }] }), /quantity deve ser/);
 });
 
 test('does not accept a model-supplied price or unsupported line fields', async () => {
