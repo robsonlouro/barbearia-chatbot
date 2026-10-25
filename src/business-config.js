@@ -126,7 +126,7 @@ export function validateBusinessConfig(value) {
   } else {
     if (!['appointment', 'general'].includes(value.workflow.goal)) {
       if (value.workflow.goal === 'order') {
-        issues.push('workflow.goal=order ainda não é suportado; as capacidades de pedido não estão implementadas.');
+        issues.push('workflow.goal=order ainda não está habilitado; confirmação e execução de pedidos não estão implementadas.');
       } else {
         issues.push('workflow.goal deve ser appointment ou general.');
       }
