@@ -191,3 +191,6 @@ Testes em `test/ai-confirmation.test.js` cobrem ausência de proposta, tentativa
 ### Atualização — validação do objetivo e política de confirmação
 
 `src/business-config.js` agora aceita apenas `appointment` e `general` como objetivos executáveis. `workflow.goal=order` retorna erro explícito até que as capacidades e o executor de pedidos existam. Configuração de agendamento também não pode desligar `policies.requireCustomerConfirmation`; o executor sempre exige confirmação explícita. `test/business-config.test.js` cobre esses casos. A pizzaria permanece exemplo arquitetural, ainda não uma configuração executável.
+
+
+**Validação da atualização de fluxo:** o workflow passou no commit `b223d486161632da96086fe58439c9ffc788e1dc`: sintaxe de `src/index.js` aprovada, 55 testes aprovados e 0 falhas. Como documentação foi atualizada depois, confira o status do commit mais recente antes de afirmar que a cabeça da PR está aprovada.
