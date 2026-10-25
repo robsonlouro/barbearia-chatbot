@@ -186,3 +186,8 @@ Testes adicionados em `test/business-registry-loader.test.js` cobrem resolução
 `src/confirmation.js` agora expõe `isSafeAppointmentConfirmation`: requer confirmação explícita, `pendingStart` já existente no início do turno e nenhuma seleção de horário neste mesmo turno. `src/ai.js` marca quando `selecionar_horario` foi chamado e recusa `confirmar_agendamento` até que o cliente veja o resumo e confirme em uma mensagem posterior. A disponibilidade continua sendo revalidada antes da gravação.
 
 Testes em `test/ai-confirmation.test.js` cobrem ausência de proposta, tentativa de confirmação no turno da seleção e confirmação que não é texto. Consultar CI para o commit mais recente. Essa alteração não ativa o registry, não muda handlers de canal e não aplica migração.
+
+
+### Atualização — validação do objetivo e política de confirmação
+
+`src/business-config.js` agora aceita apenas `appointment` e `general` como objetivos executáveis. `workflow.goal=order` retorna erro explícito até que as capacidades e o executor de pedidos existam. Configuração de agendamento também não pode desligar `policies.requireCustomerConfirmation`; o executor sempre exige confirmação explícita. `test/business-config.test.js` cobre esses casos. A pizzaria permanece exemplo arquitetural, ainda não uma configuração executável.
