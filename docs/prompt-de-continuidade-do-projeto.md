@@ -169,3 +169,10 @@ O registry de conta de canal ainda não está ligado ao handler. O bot continua 
 **Validação:** quatro testes de roteamento passaram localmente; os dois checks do GitHub Actions passaram no commit `779f5b1` (45 testes aprovados, nenhum falho). `node --check` passou para o módulo e teste.
 
 **Próxima fatia:** adaptar a composição do Telegram para produzir o envelope e receber `businessRuntime + identity` no handler, sem alterar o comportamento atual quando a rota única estiver configurada. Depois adicionar o adaptador Instagram usando o mesmo contrato, condicionado à configuração de contas e à migração aprovada/aplicada antes de qualquer deploy multi-negócio.
+
+
+### Atualização — carregador de rotas versionadas
+
+Foi adicionado `src/business-registry-loader.js`: recebe os caminhos de um JSON de rotas e da pasta de configurações, valida IDs e versões, carrega `{businessId}.v{businessVersion}.json`, compara o pin com a definição e cria runtimes imutáveis para o registry. O exemplo `businesses/channel-routes.v1.json` usa `telegram-primary` como alias ilustrativo para `barbearia-classica@1`; não é um ID real de conta e não contém segredo. Não cadastrar conta Instagram sem o identificador real.
+
+Testes adicionados em `test/business-registry-loader.test.js` cobrem resolução, ID malicioso, versão divergente e conflito de versões. O loader não está ligado a `src/index.js`; o Telegram ainda opera com runtime padrão. Não aplicar migração nem habilitar dispatch multi-negócio. Verificar o CI do último commit antes de relatar validação. PR #1 permanece aberto em draft e não deve ser mesclado sem ação explícita do usuário.
