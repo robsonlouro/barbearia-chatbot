@@ -21,18 +21,19 @@ export function createBusinessRuntime(definition) {
     ...service,
     duration: service.durationMinutes,
   })));
+  const products = business.catalog.products;
 
-  function findService(text) {
+  function findCatalogItem(text, items) {
     const normalizedText = normalize(text);
-    return services.map((service) => ({
-      service,
-      matchLength: Math.max(0, ...(service.aliases || [])
+    return items.map((item) => ({
+      item,
+      matchLength: Math.max(0, ...(item.aliases || [])
         .map(normalize)
         .filter((alias) => normalizedText.includes(alias))
         .map((alias) => alias.length)),
     }))
       .filter((candidate) => candidate.matchLength > 0)
-      .sort((a, b) => b.matchLength - a.matchLength)[0]?.service;
+      .sort((a, b) => b.matchLength - a.matchLength)[0]?.item;
   }
 
   function formatCurrency(value) {
@@ -51,9 +52,18 @@ export function createBusinessRuntime(definition) {
     schedule: business.schedule,
     capabilities: business.capabilities,
     services,
-    findService,
+    products,
+    findService(text) {
+      return findCatalogItem(text, services);
+    },
     findServiceById(serviceId) {
       return services.find((service) => service.id === serviceId) || null;
+    },
+    findProduct(text) {
+      return findCatalogItem(text, products);
+    },
+    findProductById(productId) {
+      return products.find((product) => product.id === productId) || null;
     },
     formatCurrency,
     isClosedWeekday(weekday) {
