@@ -12,7 +12,7 @@ function isoNow(now) {
   return value.toISOString();
 }
 
-const repositoryMethods = ['create', 'get', 'claimPending', 'complete', 'release', 'failNotification'];
+const repositoryMethods = ['create', 'get', 'claimPending', 'complete', 'release', 'failNotification', 'cancelPending'];
 
 export function createHumanApprovalService({
   runtime,
@@ -91,6 +91,24 @@ export function createHumanApprovalService({
     return { status: 'pending', approvalId };
   }
 
+  async function cancel({ approvalId: approvalIdValue, identity: identityValue }) {
+    const approvalId = requireText(approvalIdValue, 'approvalId');
+    const identity = normalizeIdentity(identityValue);
+    if (!identity.businessId || identity.businessId !== runtime.businessId) {
+      return { status: 'not_found' };
+    }
+    const record = await repository.get(approvalId);
+    if (!record ||
+        record.businessId !== identity.businessId ||
+        record.channel !== identity.channel ||
+        record.externalId !== identity.externalId) {
+      return { status: 'not_found' };
+    }
+    if (record.status !== 'pending') return { status: 'cannot_cancel' };
+    const cancelled = await repository.cancelPending(approvalId, identity);
+    return cancelled ? { status: 'cancelled', approvalId } : { status: 'cannot_cancel' };
+  }
+
   async function review({ approvalId: approvalIdValue, approverId: approverIdValue, decision }) {
     const approvalId = requireText(approvalIdValue, 'approvalId');
     const approverId = String(approverIdValue ?? '').trim();
@@ -144,5 +162,5 @@ export function createHumanApprovalService({
     }
   }
 
-  return Object.freeze({ request, review });
+  return Object.freeze({ request, cancel, review });
 }
