@@ -71,10 +71,10 @@ export function createHumanApprovalService({
       status: 'pending',
       createdAt: isoNow(now),
     });
-    await repository.create(record);
     if (onPending !== undefined && typeof onPending !== 'function') {
       throw new Error('onPending deve ser uma função.');
     }
+    await repository.create(record);
     if (onPending) {
       try {
         await onPending({ approvalId });
