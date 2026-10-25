@@ -509,3 +509,14 @@ Uma mesma versão comercial pode ser reutilizada em várias rotas; a configuraç
 
 
 **Resultado confirmado depois da correção:** o workflow do GitHub Actions passou no commit `de51cebadbbf607257daaef3606cc5ded2789a97`: `node --check src/index.js` aprovado e 50 testes aprovados, nenhum falho. O primeiro workflow desta fatia encontrou um teste que não respeitava a ordem de validação esperada; o loader foi ajustado para validar todos os pins antes de acessar arquivos e a execução seguinte passou.
+
+
+### 11.17 Confirmação vinculada a uma proposta anterior
+
+Uma instrução no prompt não é uma barreira de segurança. O modelo pode chamar uma ferramenta em ordem inesperada, inclusive pedir para confirmar no mesmo turno em que seleciona um horário. Por isso, o executor deve verificar o estado independentemente do texto gerado.
+
+`isSafeAppointmentConfirmation` exige três condições: a mensagem é uma confirmação explícita, existe um `pendingStart` salvo antes do turno atual e nenhuma ferramenta de seleção foi chamada neste turno. Se o modelo tentar selecionar e confirmar na mesma resposta, a confirmação é recusada. O cliente precisa receber o resumo e responder em uma mensagem posterior. A confirmação final ainda passa pela revalidação de disponibilidade de `bookingService.confirmBooking`.
+
+A diferença é entre **intenção textual** e **estado verificável**. “Sim” pode ser a resposta a várias coisas; o sistema só permite o efeito externo quando há uma proposta pendente anterior associada à sessão. `test/ai-confirmation.test.js` verifica confirmação sem proposta, seleção e confirmação no mesmo turno e entradas que não são texto.
+
+**Validação:** o CI deve ser consultado para a cabeça final da PR; a implementação não altera o roteamento de canais nem a migração do banco.
