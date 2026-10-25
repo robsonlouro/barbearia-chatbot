@@ -479,3 +479,17 @@ As consultas somente leitura `supabase/checks/business-scope-preflight.sql` e `s
 A inclusão de negócio na sessão é um passo de isolamento, mas ainda não ativa múltiplos negócios no servidor. O Telegram continua ligado ao runtime padrão; o registro de rotas ainda não é consultado pelos handlers. Instagram e web também ainda não recebem envelopes normalizados.
 
 **Validação desta etapa:** 26 testes focados passaram localmente, incluindo identidade, registro de rotas, sessão Supabase simulada, confirmação e handoff; `node --check` passou para os módulos alterados. Os dois checks do GitHub Actions passaram no commit `d0650d8`: 41 testes aprovados, nenhum falho. A migração SQL não foi aplicada nem executada contra um banco.
+
+### 11.15 Contrato comum de entrada e resolução de runtime
+
+Os adaptadores de canal precisam converter eventos específicos do provedor para uma representação pequena e estável. `src/inbound-routing.js` registra esse contrato com `createInboundEnvelope`: canal, conta do canal, contato externo, conversa, texto, anexos, horário de recebimento e metadados não sensíveis.
+
+Depois que o adaptador normaliza a mensagem, `resolveInboundContext(envelope, registry)` procura `channel + channelAccountId` no registro. Se encontra uma rota, devolve o runtime validado e uma identidade imutável com `businessId + channel + externalUserId`. Se não encontra, devolve `null`; não encaminha a mensagem para a barbearia padrão.
+
+Este contrato permite que Telegram, Instagram e web chat conversem com o mesmo motor sem fazer o motor interpretar payloads específicos. Segredos de API não pertencem ao envelope nem à configuração comercial; cada adaptador os mantém em sua configuração operacional.
+
+`test/inbound-routing.test.js` valida normalização, fuso do timestamp, resolução de contas Telegram e Instagram para negócios diferentes, rejeição de envelopes incompletos e ausência de fallback para uma conta desconhecida.
+
+**Limite do estado atual:** o contrato e a resolução são testados, mas `src/index.js` ainda não os utiliza. O handler Telegram continua usando o runtime padrão e não foi criado adaptador Instagram nem web. Não há IDs reais de contas de canal configurados. A migração Supabase continua sem aplicação, portanto este componente não habilita atendimento multi-negócio em produção.
+
+**Validação desta fatia:** quatro testes focados passaram localmente; `node --check` passou para o módulo de roteamento e seu teste. A CI da cabeça atual será consultada antes de declarar o resultado completo.
