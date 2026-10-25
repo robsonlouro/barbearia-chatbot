@@ -214,3 +214,10 @@ Foi adicionado `src/order-workflow.js`, sem conectar fornecedor real. `prepareOr
 
 
 **Validação da confirmação de pedidos:** workflow passou no commit `3013053170c6c9f78e1958af7328cb5e77b6bae3`; sintaxe de `src/index.js` aprovada, 64 testes passaram e 0 falharam. Consultar CI para a cabeça após esta atualização documental.
+
+
+### Atualização — persistência de pedido pendente
+
+`src/pending-order-store.js` persiste um único pedido pendente dentro do state da sessão usando `getSession/saveSession`, valida identidade completa negócio/canal/contato, rejeita overwrite de pedido ainda pendente e limpa somente pelo ID correspondente. `src/order-workflow.js` grava estado preparado/apresentado/confirmado, pode recuperar o draft em nova instância e usa `draftId` como idempotency key. O adaptador deve honrar essa chave. Testes em `test/pending-order-store.test.js` e `test/order-workflow.test.js` cobrem isolamento, recuperação, retries e limpeza.
+
+Ainda não ligar ao handler nem a um provedor real: o storage sobre sessão JSON não garante transação sob mensagens concorrentes, a migração Supabase não foi aplicada e fluxo de pedidos continua desligado. CI passou no commit `22b3d8efff87f38d84f742ca482f582e69714f55`: 68 testes, zero falhas, e verificação de sintaxe aprovada.
