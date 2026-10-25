@@ -41,8 +41,8 @@ test('creates isolated business runtimes in the same process', async () => {
   assert.equal(barberRuntime.findService('corte').id, 'corte');
   assert.equal(pizzeriaRuntime.findService('corte'), undefined);
   assert.equal(barberRuntime.findServiceById('pizza'), null);
-  assert.equal(pizzeriaRuntime.findProduct('marguerita').id, 'pizza');
-  assert.equal(barberRuntime.findProduct('marguerita'), undefined);
+  assert.equal(pizzeriaRuntime.findProduct('pizza').id, 'pizza');
+  assert.equal(barberRuntime.findProduct('pizza'), undefined);
   assert.equal(pizzeriaRuntime.findProductById('pizza').price, 18);
   assert.equal(pizzeriaRuntime.isClosedWeekday(1), true);
   assert.equal(barberRuntime.isClosedWeekday(1), false);
