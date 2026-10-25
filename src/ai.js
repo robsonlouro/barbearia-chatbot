@@ -104,6 +104,15 @@ async function executeTool(name, args, { identity, customerName, session, userTe
         serviceId: service.id,
         start,
         customerName: normalizeName(customerName),
+        onPending: ({ approvalId }) => saveSession(identity, {
+          ...session,
+          businessId: runtime.businessId,
+          configVersion: runtime.configVersion,
+          step: 'awaiting_staff',
+          pendingApprovalId: approvalId,
+          serviceId: service.id,
+          pendingStart: start.toISO(),
+        }),
       });
     } catch (error) {
       return { ok: false, message: error.message || 'Não foi possível confirmar o agendamento.' };
@@ -112,17 +121,18 @@ async function executeTool(name, args, { identity, customerName, session, userTe
       return { ok: false, message: 'A política deste negócio exige aprovação da equipe, mas esse recurso não está disponível. Não confirme o agendamento.' };
     }
     if (outcome.status === 'notification_failed') {
+      await saveSession(identity, { ...session, step: 'confirm', pendingApprovalId: null });
       return { ok: false, message: 'Não foi possível avisar a equipe. O agendamento ainda não foi confirmado.' };
     }
     if (outcome.status === 'pending') {
+      const reply = 'A solicitação aguarda aprovação da equipe. O agendamento ainda não está confirmado.';
+      const latestSession = await getSession(identity);
       await saveSession(identity, {
-        ...session,
+        ...latestSession,
         businessId: runtime.businessId,
         configVersion: runtime.configVersion,
-        step: 'awaiting_staff',
-        pendingApprovalId: outcome.approvalId,
-        serviceId: service.id,
-        pendingStart: start.toISO(),
+        history: [...(latestSession.history || []), { role: 'assistant', content: reply }].slice(-12),
+        customerName,
       });
       return {
         ok: true,
