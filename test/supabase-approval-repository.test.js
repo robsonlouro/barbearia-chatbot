@@ -148,8 +148,8 @@ test('rejects wrong business scope and status transitions without changing anoth
   const repository = createSupabaseApprovalRepository(fake, 'barbearia-classica');
   await repository.create(approvalRecord());
 
-  await assert.rejects(
-    () => createSupabaseApprovalRepository(fake, '').get('approval-1'),
+  assert.throws(
+    () => createSupabaseApprovalRepository(fake, ''),
     /businessId é obrigatório/,
   );
   await assert.rejects(
