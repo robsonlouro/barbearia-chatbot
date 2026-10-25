@@ -183,7 +183,12 @@ export async function answerWithAI({ identity, text, customerName, session, busi
       createBooking: (booking, context) => createBooking(booking, context),
     },
   });
-  const appointmentConfirmation = createAppointmentConfirmationService({ runtime, bookingService, humanApprovalService });
+  const appointmentConfirmation = createAppointmentConfirmationService({
+    runtime,
+    bookingService,
+    humanApprovalService,
+    approvalAvailable: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
+  });
   const tools = createTools(runtime);
   const client = new OpenAI({ apiKey: config.openaiApiKey });
   const messages = [
@@ -217,6 +222,9 @@ export async function answerWithAI({ identity, text, customerName, session, busi
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
       const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, selectionPreparedThisTurn });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+      if (result.status === 'pending_approval') {
+        return 'Solicitei a aprovação da equipe para esse horário. O agendamento ainda não está confirmado; avisarei você quando houver uma decisão.';
+      }
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
   }
