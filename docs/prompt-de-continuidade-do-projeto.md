@@ -194,3 +194,10 @@ Testes em `test/ai-confirmation.test.js` cobrem ausência de proposta, tentativa
 
 
 **Validação da atualização de fluxo:** o workflow passou no commit `b223d486161632da96086fe58439c9ffc788e1dc`: sintaxe de `src/index.js` aprovada, 55 testes aprovados e 0 falhas. Como documentação foi atualizada depois, confira o status do commit mais recente antes de afirmar que a cabeça da PR está aprovada.
+
+
+### Atualização — rascunho seguro de pedido
+
+Foi criado `src/order-draft.js` com `createOrderDraftService({ runtime }).prepareOrder({ items })`. Entrada contém apenas IDs e quantidades; preço vem do catálogo confiável, quantidade precisa estar entre 1 e 99, e o resultado inclui negócio/versão/moeda/linhas/total e é imutável. O runtime expõe `products`, `findProduct` e `findProductById` isolados por negócio. Testes em `test/order-draft.test.js` e `test/business-runtime.test.js` cobrem cálculo, rejeições e isolamento.
+
+Este é um serviço de domínio puro e ainda não é uma ferramenta ativa do agente: nada é persistido, cobrado, enviado ou associado a entrega. Mantenha `workflow.goal=order` desabilitado até desenhar confirmação vinculada ao pedido e integrar persistência/adaptador de pedidos. Consulte CI da cabeça mais recente.
