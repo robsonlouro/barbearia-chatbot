@@ -124,8 +124,12 @@ export function validateBusinessConfig(value) {
   if (!isRecord(value.workflow)) {
     issues.push('workflow deve ser um objeto.');
   } else {
-    if (!['appointment', 'order', 'general'].includes(value.workflow.goal)) {
-      issues.push('workflow.goal deve ser appointment, order ou general.');
+    if (!['appointment', 'general'].includes(value.workflow.goal)) {
+      if (value.workflow.goal === 'order') {
+        issues.push('workflow.goal=order ainda não é suportado; as capacidades de pedido não estão implementadas.');
+      } else {
+        issues.push('workflow.goal deve ser appointment ou general.');
+      }
     }
     if (!Array.isArray(value.workflow.collect) ||
         value.workflow.collect.some((field) => !isNonEmptyString(field))) {
@@ -139,6 +143,12 @@ export function validateBusinessConfig(value) {
   } else if (new Set(value.capabilities).size !== value.capabilities.length) {
     issues.push('capabilities não pode conter itens duplicados.');
   }
+  if (value.workflow?.goal === 'appointment' &&
+      isRecord(value.policies) &&
+      value.policies.requireCustomerConfirmation === false) {
+    issues.push('policies.requireCustomerConfirmation deve ser true para agendamentos.');
+  }
+
   if (Array.isArray(value.policies?.staffApprovalCapabilities) &&
       Array.isArray(value.capabilities) &&
       value.policies.staffApprovalCapabilities.some((name) => !value.capabilities.includes(name))) {
@@ -147,7 +157,6 @@ export function validateBusinessConfig(value) {
 
   const requirements = {
     appointment: { capabilities: ['availability.check', 'appointment.prepare', 'appointment.confirm'], catalog: 'services' },
-    order: { capabilities: ['order.prepare', 'order.confirm'], catalog: 'products' },
   };
   const requirement = requirements[value.workflow?.goal];
   if (requirement) {
