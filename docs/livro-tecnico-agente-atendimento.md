@@ -571,3 +571,16 @@ Um rascunho em memória desaparece quando o processo reinicia. `src/pending-orde
 **Validação:** workflow passou no commit `22b3d8efff87f38d84f742ca482f582e69714f55`: sintaxe de `src/index.js` aprovada, 68 testes aprovados e nenhum falho. A primeira execução encontrou apenas uma asserção com texto esperado incorreto; ela foi corrigida antes do resultado aprovado.
 
 **Limite atual:** o repositório usa a sessão JSON existente e ainda não tem garantias transacionais contra duas mensagens concorrentes. A camada não foi ligada ao handler nem a uma loja real. Não aplicar a migração do Supabase; antes de ativar multi-negócio, testar o armazenamento após a migração e definir a serialização/concorrência necessária.
+
+
+### 11.22 Separar aprovação humana de handoff e de confirmação do cliente
+
+Aprovar uma ação operacional não é a mesma coisa que transferir a conversa para um atendente. `src/human-approval-service.js` define um fluxo separado: uma capacidade que a configuração marcou em `staffApprovalCapabilities` gera uma solicitação pendente; um aprovador autorizado decide; só a decisão positiva chama o executor injetado. A recusa encerra a solicitação sem executar nada.
+
+O executor recebe payload estruturado e uma chave idempotente baseada no ID da aprovação. Antes de criar a solicitação, o serviço confere identidade escopada, negócio atual, capacidade habilitada e política ativa. O repositório precisa oferecer `claimPending` atômico para transicionar `pending → processing`; isso impede que dois comandos de aprovação concorrentes executem a mesma ação. Se o executor ou a gravação final falhar, a solicitação volta a pendente e uma repetição usa a mesma chave.
+
+`test/human-approval-service.test.js` cobre escopo, política, autorização, aprovação, rejeição, falha de notificação, retry e duas tentativas concorrentes. O repositório nos testes é um fake em memória, não uma implementação de produção.
+
+**Validação:** o workflow passou no commit `e3a98ecccc5f9329400b57fd5db6a003fc360884`: `node --check src/index.js` aprovado e 76 testes aprovados, nenhum falho.
+
+**Limite atual:** o serviço não está ligado ao fluxo Telegram/IA. Ainda faltam persistência durável com claim atômico, comandos e notificações de aprovação, e revisão da interação com migração Supabase. A configuração de produção atual não pede aprovação humana; não ativar essa política até existir e validar o repositório real.
