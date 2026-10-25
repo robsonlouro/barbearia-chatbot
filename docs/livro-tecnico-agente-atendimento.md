@@ -492,4 +492,4 @@ Este contrato permite que Telegram, Instagram e web chat conversem com o mesmo m
 
 **Limite do estado atual:** o contrato e a resolução são testados, mas `src/index.js` ainda não os utiliza. O handler Telegram continua usando o runtime padrão e não foi criado adaptador Instagram nem web. Não há IDs reais de contas de canal configurados. A migração Supabase continua sem aplicação, portanto este componente não habilita atendimento multi-negócio em produção.
 
-**Validação desta fatia:** quatro testes focados passaram localmente; `node --check` passou para o módulo de roteamento e seu teste. A CI da cabeça atual será consultada antes de declarar o resultado completo.
+**Validação desta fatia:** quatro testes focados passaram localmente; `node --check` passou para o módulo de roteamento e seu teste. Os dois checks do GitHub Actions passaram no commit `779f5b1`: 45 testes aprovados e nenhum falho.
