@@ -45,10 +45,10 @@ export function resolveInboundContext(envelope, registry) {
 
   return Object.freeze({
     businessRuntime,
-    identity: businessIdentity(
+    identity: Object.freeze(businessIdentity(
       businessRuntime.businessId,
       envelope.channel,
       envelope.externalUserId,
-    ),
+    )),
   });
 }
