@@ -218,3 +218,27 @@ test('does not leave a silently pending approval when no approver is notified', 
   assert.equal(h.records.get('approval-1').status, 'notification_failed');
   assert.equal(h.calls.length, 0);
 });
+
+test('atomic pending claim prevents two approvers from executing concurrently', async () => {
+  let finishExecution;
+  const h = await setup({
+    execute: () => new Promise((resolve) => { finishExecution = resolve; }),
+  });
+  await requestApproval(h);
+
+  const firstReview = h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  });
+  const competingReview = await h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  });
+
+  assert.equal(competingReview.status, 'not_pending');
+  assert.equal(h.calls.length, 1);
+  finishExecution({ bookingId: 'booking-concurrent-safe' });
+  assert.equal((await firstReview).status, 'approved');
+});
