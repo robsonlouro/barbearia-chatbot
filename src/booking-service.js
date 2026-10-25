@@ -39,10 +39,26 @@ export function createBookingService({ runtime, calendar }) {
 
   async function confirmBooking({ serviceId, start, customerName, chatId, idempotencyKey }) {
     const service = findServiceById(serviceId);
-    if (!service || !start?.isValid) throw new Error('Serviço ou horário inválido.');
-    if (!(await isSlotAvailable({ serviceId, start }))) {
-      throw new Error('Esse horário não está mais disponível. Consulte os horários novamente.');
+    if (!service || !start?.isValid) {
+      throw Object.assign(new Error('Serviço ou horário inválido.'), { safeToRetry: true });
     }
+
+    let available;
+    try {
+      available = await isSlotAvailable({ serviceId, start });
+    } catch (error) {
+      const safeError = error instanceof Error ? error : new Error(String(error));
+      safeError.safeToRetry = true;
+      throw safeError;
+    }
+    if (!available) {
+      throw Object.assign(
+        new Error('Esse horário não está mais disponível. Consulte os horários novamente.'),
+        { safeToRetry: true },
+      );
+    }
+
+    // A calendar write can time out after succeeding, so its errors stay ambiguous.
     const booking = await calendar.createBooking({ service, start, customerName, chatId, idempotencyKey }, runtime);
     return { booking, service, start };
   }
