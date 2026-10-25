@@ -7,7 +7,7 @@ export function createAppointmentConfirmationService({ runtime, bookingService, 
     throw new Error('Serviço de agendamento inválido: confirmBooking.');
   }
 
-  async function confirm({ identity: identityValue, serviceId, start, customerName }) {
+  async function confirm({ identity: identityValue, serviceId, start, customerName, onPending }) {
     const identity = normalizeIdentity(identityValue);
     if (identity.businessId !== runtime.businessId) {
       throw new Error('A identidade pertence a outro negócio.');
@@ -38,6 +38,7 @@ export function createAppointmentConfirmationService({ runtime, bookingService, 
         customerName: customerName || 'Cliente',
       },
       summary: `${customerName || 'Cliente'} — ${service.name} — ${formatDate(start, runtime)} às ${formatTime(start)} — ${runtime.formatCurrency(service.price)}`,
+      onPending,
     });
     return request;
   }
