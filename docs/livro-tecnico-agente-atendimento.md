@@ -555,3 +555,6 @@ O runtime agora expõe `products`, `findProduct` e `findProductById`, seguindo o
 Antes do efeito externo, o serviço confere negócio, versão, estado e apresentação do rascunho e recalcula linhas e preço a partir do catálogo ativo. A chamada ao port injetado tem o contrato `orderAdapter.createOrder(payload, { idempotencyKey })`; a chave é o ID do rascunho. Um adaptador real precisa honrar a idempotência para que tentativas depois de timeout não dupliquem o pedido. Falhas são propagadas sem retornar status de sucesso.
 
 `test/order-workflow.test.js` cobre falta de resumo, tentativa no mesmo turno, confirmação ambígua, alteração de valores, mistura de negócios, repetição com a mesma chave e falha do adaptador. O gerador padrão de IDs usa UUID. Esse módulo ainda não é chamado pelo agente nem por canal: não há adaptador de comércio, persistência do pedido, dados de entrega, aprovação humana configurável para pedidos ou fluxo `order` habilitado. O próximo passo é especificar esses requisitos e persistir o estado pendente antes de integrar qualquer loja.
+
+
+**Validação desta etapa:** workflow `Tests` passou no commit `3013053170c6c9f78e1958af7328cb5e77b6bae3`: sintaxe de `src/index.js` aprovada e 64 testes aprovados, sem falhas.
