@@ -1,4 +1,5 @@
 import { isSafeAppointmentConfirmation } from './confirmation.js';
+import { createAppointmentConfirmationService } from './appointment-confirmation.js';
 import OpenAI from 'openai';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
@@ -63,7 +64,7 @@ function createTools(runtime) {
 
 function normalizeName(name) { return name || 'Cliente'; }
 
-async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, selectionPreparedThisTurn = false }) {
+async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, appointmentConfirmation, selectionPreparedThisTurn = false }) {
   const capability = toolCapabilityByName[name];
   if (!capability || !runtime.capabilities.includes(capability)) {
     return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };
@@ -96,9 +97,46 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     const service = runtime.findServiceById(session.serviceId);
     const start = DateTime.fromISO(session.pendingStart || '', { zone: runtime.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Não há um horário pendente para confirmar.' };
-    let confirmed;
-    try { confirmed = await bookingService.confirmBooking({ serviceId: service.id, start, customerName: normalizeName(customerName), chatId: identity.externalId }); }
-    catch (error) { return { ok: false, message: error.message || 'Não foi possível confirmar o agendamento.' }; }
+    let outcome;
+    try {
+      outcome = await appointmentConfirmation.confirm({
+        identity,
+        serviceId: service.id,
+        start,
+        customerName: normalizeName(customerName),
+      });
+    } catch (error) {
+      return { ok: false, message: error.message || 'Não foi possível confirmar o agendamento.' };
+    }
+    if (outcome.status === 'approval_unavailable') {
+      return { ok: false, message: 'A política deste negócio exige aprovação da equipe, mas esse recurso não está disponível. Não confirme o agendamento.' };
+    }
+    if (outcome.status === 'notification_failed') {
+      return { ok: false, message: 'Não foi possível avisar a equipe. O agendamento ainda não foi confirmado.' };
+    }
+    if (outcome.status === 'pending') {
+      await saveSession(identity, {
+        ...session,
+        businessId: runtime.businessId,
+        configVersion: runtime.configVersion,
+        step: 'awaiting_staff',
+        pendingApprovalId: outcome.approvalId,
+        serviceId: service.id,
+        pendingStart: start.toISO(),
+      });
+      return {
+        ok: true,
+        status: 'pending_approval',
+        approvalId: outcome.approvalId,
+        service: service.name,
+        date: formatDate(start, runtime),
+        time: formatTime(start),
+      };
+    }
+    if (outcome.status !== 'confirmed') {
+      return { ok: false, message: 'Não foi possível validar os dados do agendamento.' };
+    }
+    const confirmed = outcome.booking;
     await clearSession(identity);
     return { ok: true, service: confirmed.service.name, date: formatDate(confirmed.start, runtime), time: formatTime(confirmed.start), eventId: confirmed.booking.id };
   }
@@ -120,11 +158,11 @@ Catálogo: ${catalog}.
 Instruções deste negócio:
 ${instructions}
 
-Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Use somente as capacidades disponíveis para esta conversa.
+Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Se a política exigir aprovação humana, informe que a solicitação aguarda a equipe e nunca diga que o agendamento está confirmado antes do resultado aprovado. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Use somente as capacidades disponíveis para esta conversa.
 
 Estado atual da conversa: ${JSON.stringify(session)}`;
 }
-export async function answerWithAI({ identity, text, customerName, session, businessRuntime = defaultBusinessRuntime }) {
+export async function answerWithAI({ identity, text, customerName, session, businessRuntime = defaultBusinessRuntime, humanApprovalService = null }) {
   if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
   const runtime = businessRuntime;
   const bookingService = createBookingService({
@@ -135,6 +173,7 @@ export async function answerWithAI({ identity, text, customerName, session, busi
       createBooking: (booking, context) => createBooking(booking, context),
     },
   });
+  const appointmentConfirmation = createAppointmentConfirmationService({ runtime, bookingService, humanApprovalService });
   const tools = createTools(runtime);
   const client = new OpenAI({ apiKey: config.openaiApiKey });
   const messages = [
@@ -166,7 +205,7 @@ export async function answerWithAI({ identity, text, customerName, session, busi
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, selectionPreparedThisTurn });
+      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, selectionPreparedThisTurn });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
