@@ -166,6 +166,6 @@ O registry de conta de canal ainda não está ligado ao handler. O bot continua 
 
 **Não confundir com integração de canal:** `src/index.js` ainda usa o runtime padrão. Nenhum webhook Instagram/web foi implementado nem há conta real registrada. A migração do Supabase segue preparada e não aplicada.
 
-**Validação local:** quatro testes de roteamento passaram e `node --check` passou para o novo módulo e teste. Consultar a CI mais recente antes de declarar a branch validada.
+**Validação:** quatro testes de roteamento passaram localmente; os dois checks do GitHub Actions passaram no commit `779f5b1` (45 testes aprovados, nenhum falho). `node --check` passou para o módulo e teste.
 
 **Próxima fatia:** adaptar a composição do Telegram para produzir o envelope e receber `businessRuntime + identity` no handler, sem alterar o comportamento atual quando a rota única estiver configurada. Depois adicionar o adaptador Instagram usando o mesmo contrato, condicionado à configuração de contas e à migração aprovada/aplicada antes de qualquer deploy multi-negócio.
