@@ -126,3 +126,28 @@ test('passes the approval idempotency key to the calendar adapter', async () => 
 
   assert.equal(receivedKey, 'approval-123');
 });
+
+test('marks pre-write availability failures safe for approval retry', async () => {
+  const config = await readConfig();
+  const runtime = createBusinessRuntime(config);
+  let createCalls = 0;
+  const calendar = {
+    async listBusyEvents() { throw new Error('availability service unavailable'); },
+    buildSlots() { return []; },
+    async createBooking() { createCalls += 1; return { id: 'must-not-exist' }; },
+  };
+  const bookingService = createBookingService({ runtime, calendar });
+  const future = nextWeekday(2, runtime.timezone).set({ hour: 9, minute: 0 });
+
+  await assert.rejects(
+    () => bookingService.confirmBooking({
+      serviceId: 'corte',
+      start: future,
+      customerName: 'Cliente',
+      chatId: 'chat-1',
+      idempotencyKey: 'approval-1',
+    }),
+    (error) => error.message === 'availability service unavailable' && error.safeToRetry === true,
+  );
+  assert.equal(createCalls, 0);
+});
