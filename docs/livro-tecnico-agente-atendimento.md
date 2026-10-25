@@ -506,3 +506,6 @@ Uma mesma versão comercial pode ser reutilizada em várias rotas; a configuraç
 `test/business-registry-loader.test.js` cobre resolução da rota demonstrativa, rejeição de ID inválido, divergência entre versão fixada e arquivo e conflito de versões do mesmo negócio. O loader ainda não é chamado por `src/index.js`; por isso, esta etapa prepara carregamento testável, mas não muda o fluxo ativo do bot. Instagram, web chat e migração Supabase continuam fora do dispatch de produção.
 
 **Validação desta fatia:** os testes foram adicionados, mas devem ser conferidos pelo workflow do GitHub para o commit atual. Nenhuma migração foi aplicada, nenhum PR foi mesclado e nenhuma rota de produção foi habilitada.
+
+
+**Resultado confirmado depois da correção:** o workflow do GitHub Actions passou no commit `de51cebadbbf607257daaef3606cc5ded2789a97`: `node --check src/index.js` aprovado e 50 testes aprovados, nenhum falho. O primeiro workflow desta fatia encontrou um teste que não respeitava a ordem de validação esperada; o loader foi ajustado para validar todos os pins antes de acessar arquivos e a execução seguinte passou.
