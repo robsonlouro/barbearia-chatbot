@@ -546,3 +546,12 @@ O runtime agora expõe `products`, `findProduct` e `findProductById`, seguindo o
 
 
 **Validação desta etapa:** o workflow passou no commit `2f807704410a20d21fec5a6b56c759fc61c4c644`: `node --check src/index.js` aprovado e 59 testes aprovados, nenhum falho. A primeira execução encontrou duas falhas nos testes adicionados; ambas foram corrigidas antes desta execução aprovada.
+
+
+### 11.20 Exigir apresentação e confirmação antes do adaptador de pedidos
+
+`src/order-workflow.js` acrescenta a orquestração em torno do rascunho sem acoplar o agente a uma plataforma de e-commerce. `prepareOrder` cria um ID estável, registra a versão e o turno de origem e devolve estado `awaiting_customer_confirmation`. A camada de canal deve enviar o resumo e só depois chamar `markPresented`; se o envio falhar, não há autorização para confirmar. A confirmação precisa vir em outro turno e ser explícita.
+
+Antes do efeito externo, o serviço confere negócio, versão, estado e apresentação do rascunho e recalcula linhas e preço a partir do catálogo ativo. A chamada ao port injetado tem o contrato `orderAdapter.createOrder(payload, { idempotencyKey })`; a chave é o ID do rascunho. Um adaptador real precisa honrar a idempotência para que tentativas depois de timeout não dupliquem o pedido. Falhas são propagadas sem retornar status de sucesso.
+
+`test/order-workflow.test.js` cobre falta de resumo, tentativa no mesmo turno, confirmação ambígua, alteração de valores, mistura de negócios, repetição com a mesma chave e falha do adaptador. O gerador padrão de IDs usa UUID. Esse módulo ainda não é chamado pelo agente nem por canal: não há adaptador de comércio, persistência do pedido, dados de entrega, aprovação humana configurável para pedidos ou fluxo `order` habilitado. O próximo passo é especificar esses requisitos e persistir o estado pendente antes de integrar qualquer loja.
