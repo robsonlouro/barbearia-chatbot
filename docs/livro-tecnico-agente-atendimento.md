@@ -616,11 +616,12 @@ A revisão do serviço de aprovação revelou que um único bloco try/catch abra
 
 O serviço foi separado em duas fronteiras:
 
-1. Se o executor falha antes de retornar sucesso, a solicitação pode voltar a pending para tentativa posterior.
-2. Se o executor retorna sucesso, mas repository.complete falha, o serviço devolve completion_failed e deixa o registro em processing. Isso bloqueia outra execução automática. A solicitação precisa ser reconciliada por uma pessoa operadora consultando o sistema externo e o banco.
+1. Se o executor retorna sucesso, o serviço tenta gravar approved. Se essa gravação falha, devolve completion_failed e deixa o registro em processing.
+2. Se o executor falha, só há retry automático quando o erro traz safeToRetry=true, uma declaração explícita de que nenhum efeito externo ocorreu. Falhas de rede/timeout sem essa garantia retornam execution_uncertain e permanecem em processing.
+3. Ambos os estados exigem reconciliação quando o resultado externo é incerto; não há retry automático que possa duplicar a ação.
 
-O teste novo em test/human-approval-service.test.js simula falha ao salvar após a chamada bem-sucedida e comprova que uma segunda aprovação não executa a capacidade novamente.
+Os testes em test/human-approval-service.test.js cobrem falha ao salvar após sucesso e timeout ambíguo do executor, comprovando que uma segunda aprovação não executa a capacidade novamente. O caso retryável marca safeToRetry=true somente para simular falha comprovadamente anterior a qualquer efeito externo.
 
-**Trade-off:** deixar em processing sacrifica recuperação automática para impedir duplicidade quando o resultado externo é incerto. Um próximo desenho pode adicionar estado explícito de reconciliação, ferramenta operacional e idempotência efetiva nos adaptadores. Não é seguro conectar esta aprovação ao agendamento Telegram enquanto Google Calendar/Apps Script e os respectivos registros não honrarem uma chave de idempotência de ponta a ponta.
+**Trade-off:** deixar em processing sacrifica recuperação automática para impedir duplicidade quando o resultado externo é incerto. O adaptador Google Calendar ainda cria eventos sem ID idempotente; o Apps Script não tem contrato de idempotência; e o registro local no Supabase usa insert. Antes de ligar a aprovação ao Telegram, precisamos tornar as gravações externas e locais idempotentes, ou definir reconciliação operacional explícita. Falhas de executor só podem liberar retry quando forem classificadas como sem efeito externo.
 
-**Validação:** CI do PR passou no commit `445d96317f7cacc4a1dc68145c1f71f24040f84b`: verificação de sintaxe aprovada e 85 testes aprovados, nenhum falho. Nenhuma migração foi aplicada e o PR segue sem merge.
+**Validação:** teste novo adicionado; aguardando CI da cabeça atual. Nenhuma migração foi aplicada e o PR segue sem merge.
