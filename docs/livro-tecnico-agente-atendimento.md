@@ -597,3 +597,14 @@ O serviço revalida negócio, versão, capacidade e política no momento da apro
 **Validação:** workflow passou no commit `ed464a523d116dc6709be3e7b4fced4be1fa07c6`: sintaxe de `src/index.js` aprovada e 81 testes aprovados, nenhum falho. A suíte usa Supabase simulado; não houve conexão a banco nem validação real de SQL, políticas RLS ou migração.
 
 **Atenção operacional:** a migração ainda não foi aplicada. A migração anterior de escopo de negócio também permanece pendente; validar e planejar a ordem das duas em um ambiente de desenvolvimento antes de qualquer deploy. O serviço não está conectado aos comandos de aprovação nem ao fluxo da IA.
+
+
+### 11.24 Permitir que o cliente retire uma aprovação pendente
+
+Uma aprovação ainda não reivindicada precisa poder ser cancelada pelo mesmo contato que a solicitou. O serviço valida negócio, canal e identificador externo; o repositório faz outra atualização condicional que exige também `status=pending`. Se o atendente já reivindicou a linha (`processing`), o cancelamento falha de forma explícita: a aplicação não promete interromper uma ação que já começou.
+
+O estado terminal `cancelled` foi adicionado à restrição SQL do schema e à migração preparada. `reviewed_by='customer'` indica que a retirada veio do solicitante; a identidade é comparada com os campos da linha. Os testes do serviço e do adaptador provam que outro contato não pode cancelar e que uma solicitação reivindicada não muda para cancelada.
+
+**Validação:** workflow passou no commit `1a1fe37858e8c082bddfd2be99f1ce43aa0cb3e7`: sintaxe de `src/index.js` aprovada e 84 testes aprovados, nenhum falho. Nenhuma migração ou banco real foi usado.
+
+**Limite:** o método de cancelamento ainda não está ligado a um comando de canal, e decisões do atendente não estão expostas no Telegram. A tabela e as migrações continuam preparadas, não aplicadas.
