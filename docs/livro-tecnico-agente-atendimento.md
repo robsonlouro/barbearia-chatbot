@@ -664,7 +664,7 @@ A configuração atual da barbearia continua com `staffApprovalCapabilities: []`
 
 ### 11.28 Modelo omnichannel de clientes — decisão de desenho
 
-A primeira ideia de cadastro, específica para o Telegram, foi descartada como contrato permanente. O identificador do Telegram deve ser uma identidade externa de canal, não a identidade universal do cliente. O desenho aprovado está detalhado em `docs/modelo-omnichannel-de-clientes.md`.
+A primeira ideia de cadastro, específica para o Telegram, foi descartada como contrato permanente. O identificador do Telegram deve ser uma identidade externa de canal, não a identidade universal do cliente. O desenho aprovado está registrado neste livro e no prompt de continuidade.
 
 O modelo separa três entidades:
 

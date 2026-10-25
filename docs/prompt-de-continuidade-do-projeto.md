@@ -7,7 +7,6 @@ Copie o conteúdo de **“Instrução para a próxima sessão”** abaixo ao ini
 **Branch de trabalho:** `refactor/channel-aware-sessions`  
 **PR:** #1, aberto como draft; não mesclado  
 **Documento complementar:** [livro técnico em andamento](livro-tecnico-agente-atendimento.md)
-**Documento de desenho de identidade:** [modelo omnichannel de clientes](modelo-omnichannel-de-clientes.md)
 
 ## Instrução para a próxima sessão
 
@@ -277,7 +276,7 @@ Testes: caminho direto e por aprovação/indisponibilidade em `test/appointment-
 
 ### Atualização de estado — modelo omnichannel de clientes
 
-Após a revisão arquitetural, foi aprovada a separação entre cadastro de cliente, identidade externa de canal e conversa. O desenho está em `docs/modelo-omnichannel-de-clientes.md`.
+Após a revisão arquitetural, foi aprovada a separação entre cadastro de cliente, identidade externa de canal e conversa. Este prompt e o livro técnico são as fontes de documentação dessa decisão.
 
 O contrato futuro de identidade externa é `business_id + channel + channel_account_id + external_user_id`. A conversa também terá `conversation_id`; o cadastro interno terá um `customer_id` próprio. Telegram será apenas o primeiro adaptador e não terá uma tabela de clientes específica do canal.
 
