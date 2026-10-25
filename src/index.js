@@ -63,9 +63,7 @@ const approvalRepository = supabase
   ? createSupabaseApprovalRepository(supabase, businessRuntime.businessId)
   : null;
 const approvalInfrastructureReady = Boolean(
-  approvalRepository &&
-  config.telegramApprovalAdminIds.length > 0 &&
-  (!config.appsScriptUrl || config.appsScriptIdempotencyEnabled),
+  approvalRepository && config.telegramApprovalAdminIds.length > 0,
 );
 const humanApprovalService = approvalInfrastructureReady
   ? createHumanApprovalService({
@@ -75,6 +73,12 @@ const humanApprovalService = approvalInfrastructureReady
     notifyApprovers: notifyApprovalAdmins,
     executors: {
       'appointment.confirm': async (payload, context) => {
+        if (config.appsScriptUrl && !config.appsScriptIdempotencyEnabled) {
+          throw Object.assign(
+            new Error('O Apps Script ainda não está certificado para idempotência.'),
+            { safeToRetry: true },
+          );
+        }
         if (context.identity.channel !== 'telegram') {
           throw Object.assign(new Error('Este executor ainda aceita apenas solicitações Telegram.'), { safeToRetry: true });
         }
@@ -105,6 +109,7 @@ const appointmentConfirmation = createAppointmentConfirmationService({
   runtime: businessRuntime,
   bookingService,
   humanApprovalService,
+  approvalAvailable: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
 });
 
 async function cancelPendingApproval(identity, session) {
