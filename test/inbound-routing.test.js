@@ -10,8 +10,8 @@ const registry = createBusinessRegistry({
   routeConfig: {
     version: 1,
     routes: [
-      { channel: 'telegram', channelAccountId: 'bot-1', businessId: barber.businessId , businessVersion: 1},
-      { channel: 'instagram', channelAccountId: 'page-2', businessId: pizzeria.businessId , businessVersion: 1},
+      { channel: 'telegram', channelAccountId: 'bot-1', businessId: barber.businessId, businessVersion: 1 },
+      { channel: 'instagram', channelAccountId: 'page-2', businessId: pizzeria.businessId, businessVersion: 1 },
     ],
   },
 });
