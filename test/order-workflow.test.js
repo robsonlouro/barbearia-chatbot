@@ -145,3 +145,23 @@ test('reuses one idempotency key when a successful adapter call must be retried'
   assert.deepEqual(retry.order, first.order);
   assert.equal(records.size, 1);
 });
+
+test('propagates adapter failures without claiming the order was created', async () => {
+  const { calls, workflowPromise } = createHarness({
+    createOrder() {
+      throw new Error('commerce service unavailable');
+    },
+  });
+  const workflow = await workflowPromise;
+  const { draft, presented } = await prepareAndPresent(workflow);
+
+  await assert.rejects(() => workflow.confirmOrder({
+    draftId: presented.draftId,
+    draft: presented,
+    confirmationText: 'sim',
+    turnId: 'telegram-message-11',
+  }), /commerce service unavailable/);
+
+  assert.equal(calls.length, 1);
+  assert.equal(draft.status, 'awaiting_customer_confirmation');
+});
