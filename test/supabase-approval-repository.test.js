@@ -53,7 +53,9 @@ function createFakeSupabase() {
         const id = key(filters.business_id, filters.approval_id);
         const current = rows.get(id);
         if (!current) return { data: null, error: null };
-        if (filters.status && current.status !== filters.status) return { data: null, error: null };
+        if (Object.entries(filters).some(([field, value]) => current[field] !== value)) {
+          return { data: null, error: null };
+        }
 
         if (operation.action === 'update') {
           Object.assign(current, structuredClone(operation.patch));
@@ -163,4 +165,25 @@ test('rejects wrong business scope and status transitions without changing anoth
     /não está no estado esperado/,
   );
   assert.equal((await repository.get('approval-1')).status, 'pending');
+});
+
+test('cancels only a pending approval owned by the scoped requester', async () => {
+  const fake = createFakeSupabase();
+  const repository = createSupabaseApprovalRepository(fake, 'barbearia-classica');
+  await repository.create(approvalRecord());
+
+  assert.equal(await repository.cancelPending('approval-1', {
+    businessId: 'barbearia-classica',
+    channel: 'telegram',
+    externalId: 'someone-else',
+  }), false);
+  assert.equal((await repository.get('approval-1')).status, 'pending');
+
+  assert.equal(await repository.cancelPending('approval-1', {
+    businessId: 'barbearia-classica',
+    channel: 'telegram',
+    externalId: 'customer-1',
+  }), true);
+  assert.equal((await repository.get('approval-1')).status, 'cancelled');
+  assert.equal(await repository.claimPending('approval-1', 'admin-1'), null);
 });
