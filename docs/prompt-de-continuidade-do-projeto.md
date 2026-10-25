@@ -204,3 +204,10 @@ Este é um serviço de domínio puro e ainda não é uma ferramenta ativa do age
 
 
 **Validação da fatia de rascunho de pedido:** workflow passou no commit `2f807704410a20d21fec5a6b56c759fc61c4c644`: sintaxe de `src/index.js` aprovada; 59 testes aprovados, 0 falhas. Duas falhas iniciais nos novos testes foram corrigidas. Consultar CI novamente para a cabeça posterior desta atualização de documentação.
+
+
+### Atualização — confirmação segura com port de pedidos
+
+Foi adicionado `src/order-workflow.js`, sem conectar fornecedor real. `prepareOrder({items,turnId})` cria rascunho versionado com UUID; após o canal enviar o resumo, `markPresented` registra apresentação. `confirmOrder` requer rascunho do negócio/versão atuais, resumo apresentado, turno posterior e confirmação explícita; recalcula preço no catálogo e chama o port injetado `orderAdapter.createOrder(payload,{idempotencyKey})`. Falhas do adapter são propagadas, sem declarar sucesso. O adapter real deverá honrar a chave para idempotência.
+
+`test/order-workflow.test.js` cobre bloqueios, rascunho alterado, isolamento do negócio, repetição e falha do adaptador. Não habilitar `workflow.goal=order`: falta persistir estado pendente, aprovar políticas humanas de pedido, definir entrega/retirada e integrar um adapter real. A orquestração ainda não está ligada à IA nem a um canal.
