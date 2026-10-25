@@ -558,3 +558,16 @@ Antes do efeito externo, o serviço confere negócio, versão, estado e apresent
 
 
 **Validação desta etapa:** workflow `Tests` passou no commit `3013053170c6c9f78e1958af7328cb5e77b6bae3`: sintaxe de `src/index.js` aprovada e 64 testes aprovados, sem falhas.
+
+
+### 11.21 Persistir o estado pendente por conversa
+
+Um rascunho em memória desaparece quando o processo reinicia. `src/pending-order-store.js` passa a guardar o pedido pendente dentro do estado da sessão, usando o contrato existente `getSession/saveSession`. A chave continua sendo identidade completa: negócio, canal e contato. O repositório valida que o negócio do rascunho combina com a identidade, retorna cópias isoladas, impede substituir um pedido que ainda aguarda confirmação e só limpa o rascunho cujo ID foi informado.
+
+`src/order-workflow.js` agora usa esse port: prepara e grava o rascunho, marca a apresentação depois do envio do resumo, carrega estado salvo durante a confirmação e registra o resultado confirmado. Se o adaptador cria o pedido mas a gravação do estado confirmado falha, a próxima tentativa usa o mesmo `draftId` como chave de idempotência. Depois que a confirmação é persistida, uma repetição retorna o resultado salvo sem chamar o adaptador novamente. Isso depende de o adaptador real implementar idempotência corretamente.
+
+`test/pending-order-store.test.js` prova isolamento por negócio, rejeição de identidade sem escopo, proteção contra sobrescrita e limpeza por ID. `test/order-workflow.test.js` simula reinicialização, sucesso persistido, repetição após falha de gravação e cancelamento.
+
+**Validação:** workflow passou no commit `22b3d8efff87f38d84f742ca482f582e69714f55`: sintaxe de `src/index.js` aprovada, 68 testes aprovados e nenhum falho. A primeira execução encontrou apenas uma asserção com texto esperado incorreto; ela foi corrigida antes do resultado aprovado.
+
+**Limite atual:** o repositório usa a sessão JSON existente e ainda não tem garantias transacionais contra duas mensagens concorrentes. A camada não foi ligada ao handler nem a uma loja real. Não aplicar a migração do Supabase; antes de ativar multi-negócio, testar o armazenamento após a migração e definir a serialização/concorrência necessária.
