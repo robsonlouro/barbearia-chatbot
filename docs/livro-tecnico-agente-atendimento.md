@@ -623,4 +623,4 @@ O teste novo em test/human-approval-service.test.js simula falha ao salvar após
 
 **Trade-off:** deixar em processing sacrifica recuperação automática para impedir duplicidade quando o resultado externo é incerto. Um próximo desenho pode adicionar estado explícito de reconciliação, ferramenta operacional e idempotência efetiva nos adaptadores. Não é seguro conectar esta aprovação ao agendamento Telegram enquanto Google Calendar/Apps Script e os respectivos registros não honrarem uma chave de idempotência de ponta a ponta.
 
-**Validação desta atualização:** teste adicionado; ainda aguardando execução da CI na cabeça atual. Nenhuma migração foi aplicada e o PR segue sem merge.
+**Validação:** CI do PR passou no commit `445d96317f7cacc4a1dc68145c1f71f24040f84b`: verificação de sintaxe aprovada e 85 testes aprovados, nenhum falho. Nenhuma migração foi aplicada e o PR segue sem merge.
