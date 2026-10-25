@@ -8,10 +8,20 @@ begin;
 create extension if not exists btree_gist;
 
 alter table public.conversation_sessions add column if not exists business_id text;
+alter table public.conversation_sessions add column if not exists channel text;
+alter table public.conversation_sessions add column if not exists channel_user_id text;
 update public.conversation_sessions
 set business_id = 'barbearia-classica'
 where business_id is null;
+update public.conversation_sessions
+set channel = 'telegram'
+where channel is null;
+update public.conversation_sessions
+set channel_user_id = telegram_chat_id
+where channel_user_id is null;
 alter table public.conversation_sessions alter column business_id set not null;
+alter table public.conversation_sessions alter column channel set not null;
+alter table public.conversation_sessions alter column channel_user_id set not null;
 
 do $$
 declare

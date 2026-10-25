@@ -268,7 +268,7 @@ O novo `src/appointment-confirmation.js` centraliza a política e é usado pelo 
 
 Para ativar em desenvolvimento são necessários: `TELEGRAM_APPROVAL_ADMIN_IDS`, Supabase com migrações de escopo, aprovações e idempotência aplicadas na ordem revisada, e adaptador de calendário certificado. `src/index.js` oferece `/aprovar APPROVAL_ID` e `/rejeitar APPROVAL_ID`; cliente cancela uma aprovação ainda pendente com `/cancelar`. As aprovações são escopadas ao negócio/canal/contato e reivindicadas atomicamente. A sessão é persistida antes de notificar os aprovadores. IA retorna resposta fixa de pendência e não pode declarar sucesso baseado só em texto gerado.
 
-Se `GOOGLE_APPS_SCRIPT_URL` estiver definido, `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED=true` é necessário para aceitar novas solicitações, e só deve ser habilitado após atualizar/testar o endpoint externo. O código do Apps Script não está neste repositório. Com suporte ausente, a política exige aprovação mas o fluxo falha fechado e não agenda diretamente.
+Se `GOOGLE_APPS_SCRIPT_URL` estiver definido, `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED=true` é necessário para aceitar novas solicitações, e só deve ser habilitado após atualizar/testar o endpoint externo. O `apps-script/Code.gs` está no repositório, mas ainda não implementa idempotência. Com suporte ausente, a política exige aprovação mas o fluxo falha fechado e não agenda diretamente.
 
 Testes: caminho direto e por aprovação/indisponibilidade em `test/appointment-confirmation.test.js`; persistência antes de notificar e falhas em `test/human-approval-service.test.js`; idempotência Google/Supabase e passagem pelo serviço de reserva. CI passou no commit `d1d2ddda1e0f1b6291bb33bb114200e014b6c203`: sintaxe aprovada e 102 testes passaram.
 
@@ -283,3 +283,9 @@ O contrato futuro de identidade externa é `business_id + channel + channel_acco
 Essa etapa é documental e ainda não altera runtime, handlers ou banco. O cadastro inicial deverá coletar nome, e-mail e telefone somente depois de o roteamento da conta de canal estar conectado ao handler. O mesmo nome, e-mail ou telefone em canais diferentes não será usado para unir pessoas automaticamente; a vinculação exigirá verificação ou ação administrativa explícita.
 
 **Próximo passo aprovado:** manter a PR #1 como draft, executar a validação das migrações em um Supabase de desenvolvimento sem aplicar no ambiente atual e, em paralelo, transformar o desenho omnichannel em contratos/testes antes de implementar o primeiro cadastro no Telegram.
+
+### Atualização de estado — revisão do preflight e da migração legada
+
+Na preparação da validação do banco foi encontrada uma incompatibilidade: o schema legado pode ter somente `telegram_chat_id` em `conversation_sessions`, enquanto o preflight consultava `channel` e `channel_user_id` antes de essas colunas existirem. A migração também dependia dessas colunas sem criá-las.
+
+A migração `202610240001_business_scope.sql` agora cria as colunas de canal, preenche `channel=telegram` e copia `telegram_chat_id` para `channel_user_id` antes de recriar a chave composta. O preflight foi ajustado para consultar apenas colunas existentes no schema legado. A correção ainda não foi executada contra um banco; a validação real continua dependente de um Supabase de desenvolvimento separado.

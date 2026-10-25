@@ -679,3 +679,11 @@ O primeiro cadastro no Telegram deverá coletar nome, e-mail e telefone, mas só
 **Estado da decisão:** aprovada para implementação incremental; nenhum código de cadastro omnichannel foi conectado e nenhuma migração foi aplicada.
 
 **Próxima validação:** executar preflight e migrações em um Supabase de desenvolvimento, sem tocar o ambiente atual, e transformar este desenho em contratos/testes antes de implementar o cadastro no Telegram.
+
+### 11.29 Revisão de compatibilidade com o schema legado
+
+Na preparação da validação das migrações foi encontrada uma falha de ordem: o banco legado pode ter somente `telegram_chat_id` em `conversation_sessions`, mas o preflight consultava `channel` e `channel_user_id` antes de essas colunas existirem. A primeira migração também usava essas colunas sem criá-las.
+
+A migração `202610240001_business_scope.sql` foi corrigida para criar `channel` e `channel_user_id`, preencher o canal legado como `telegram`, copiar `telegram_chat_id` para `channel_user_id` e somente então exigir os campos e recriar a chave composta. O preflight agora usa apenas `telegram_chat_id` e metadados já presentes no schema legado.
+
+Essa correção foi revisada estaticamente, mas ainda não foi executada contra PostgreSQL ou Supabase. O próximo passo continua sendo criar/usar um Supabase de desenvolvimento separado e executar preflight, migrações e postflight nesse ambiente, sem tocar o banco atual.

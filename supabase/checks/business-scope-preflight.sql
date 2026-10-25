@@ -4,11 +4,9 @@
 select 'conversation_sessions' as table_name, count(*) as row_count
 from public.conversation_sessions;
 
-select channel, count(*) as row_count,
-       count(distinct channel_user_id) as distinct_contacts
-from public.conversation_sessions
-group by channel
-order by channel;
+select count(*) as telegram_rows,
+       count(distinct telegram_chat_id) as distinct_contacts
+from public.conversation_sessions;
 
 select count(*) as rows_with_non_barbershop_business_metadata
 from public.conversation_sessions
