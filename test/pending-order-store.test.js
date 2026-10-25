@@ -45,7 +45,7 @@ test('requires a matching business identity and prevents replacing an active dra
   await assert.rejects(() => store.save(pizza, draft('barbearia-classica', 'wrong-business')), /outro negócio/);
   await store.save(pizza, draft(pizza.businessId, 'draft-1'));
   await assert.rejects(() => store.save(pizza, draft(pizza.businessId, 'draft-2')), /Já existe um pedido/);
-  await assert.rejects(() => store.get({ channel: 'telegram', externalId: 'user-1' }), /precisa de businessId/);
+  await assert.rejects(() => store.get({ channel: 'telegram', externalId: 'user-1' }), /identidade com businessId/);
 });
 
 test('returns detached state and clears only the matching draft', async () => {
