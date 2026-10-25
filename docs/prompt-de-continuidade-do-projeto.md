@@ -221,3 +221,10 @@ Foi adicionado `src/order-workflow.js`, sem conectar fornecedor real. `prepareOr
 `src/pending-order-store.js` persiste um único pedido pendente dentro do state da sessão usando `getSession/saveSession`, valida identidade completa negócio/canal/contato, rejeita overwrite de pedido ainda pendente e limpa somente pelo ID correspondente. `src/order-workflow.js` grava estado preparado/apresentado/confirmado, pode recuperar o draft em nova instância e usa `draftId` como idempotency key. O adaptador deve honrar essa chave. Testes em `test/pending-order-store.test.js` e `test/order-workflow.test.js` cobrem isolamento, recuperação, retries e limpeza.
 
 Ainda não ligar ao handler nem a um provedor real: o storage sobre sessão JSON não garante transação sob mensagens concorrentes, a migração Supabase não foi aplicada e fluxo de pedidos continua desligado. CI passou no commit `22b3d8efff87f38d84f742ca482f582e69714f55`: 68 testes, zero falhas, e verificação de sintaxe aprovada.
+
+
+### Atualização — serviço genérico de aprovação humana
+
+`src/human-approval-service.js` define pedido/aprovação/rejeição para capacidades marcadas por `staffApprovalCapabilities`. Exige identidade escopada, capacidade habilitada, aprovador autorizado e `repository.claimPending` atômico; a decisão positiva chama executor injetado com approval ID como chave de idempotência. Recusa não executa. Testes em `test/human-approval-service.test.js` cobrem autorização, política, retries e corrida entre dois aprovadores.
+
+Isso ainda é contrato com repositório falso em memória. Não ligar na IA/Telegram: faltam repositório durável com claim atômico, comandos/notificações reais, testes de integração e revisão da migration Supabase. A configuração ativa não exige aprovação humana. CI passou no commit `e3a98ecccc5f9329400b57fd5db6a003fc360884`: sintaxe aprovada e 76 testes passaram.
