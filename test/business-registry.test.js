@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBusinessRegistry } from '../src/business-registry.js';
 
-const barber = Object.freeze({ businessId: 'barbearia' });
-const pizzeria = Object.freeze({ businessId: 'pizzaria' });
+const barber = Object.freeze({ businessId: 'barbearia' , businessVersion: 1});
+const pizzeria = Object.freeze({ businessId: 'pizzaria' , businessVersion: 1});
 const runtimes = [barber, pizzeria];
 const routeConfig = {
   version: 1,
   routes: [
-    { channel: 'telegram', channelAccountId: 'bot-42', businessId: 'barbearia' },
-    { channel: 'instagram', channelAccountId: 'page-99', businessId: 'pizzaria' },
-    { channel: 'web', channelAccountId: 'site-widget-7', businessId: 'barbearia' },
+    { channel: 'telegram', channelAccountId: 'bot-42', businessId: 'barbearia' , businessVersion: 1},
+    { channel: 'instagram', channelAccountId: 'page-99', businessId: 'pizzaria' , businessVersion: 1},
+    { channel: 'web', channelAccountId: 'site-widget-7', businessId: 'barbearia' , businessVersion: 1},
   ],
 };
 
@@ -36,8 +36,8 @@ test('rejects duplicate account routes after normalizing channel names', () => {
   const duplicateRoutes = {
     version: 1,
     routes: [
-      { channel: 'telegram', channelAccountId: 'bot-42', businessId: 'barbearia' },
-      { channel: 'TELEGRAM', channelAccountId: 'bot-42', businessId: 'pizzaria' },
+      { channel: 'telegram', channelAccountId: 'bot-42', businessId: 'barbearia' , businessVersion: 1},
+      { channel: 'TELEGRAM', channelAccountId: 'bot-42', businessId: 'pizzaria' , businessVersion: 1},
     ],
   };
 
@@ -51,14 +51,14 @@ test('rejects routes that reference a missing runtime or unsupported channel', (
   assert.throws(
     () => createBusinessRegistry({
       runtimes,
-      routeConfig: { version: 1, routes: [{ channel: 'telegram', channelAccountId: 'bot-1', businessId: 'missing' }] },
+      routeConfig: { version: 1, routes: [{ channel: 'telegram', channelAccountId: 'bot-1', businessId: 'missing' , businessVersion: 1}] },
     }),
     /sem runtime/,
   );
   assert.throws(
     () => createBusinessRegistry({
       runtimes,
-      routeConfig: { version: 1, routes: [{ channel: 'whatsapp', channelAccountId: 'account-1', businessId: 'barbearia' }] },
+      routeConfig: { version: 1, routes: [{ channel: 'whatsapp', channelAccountId: 'account-1', businessId: 'barbearia' , businessVersion: 1}] },
     }),
     /Canal não suportado/,
   );
