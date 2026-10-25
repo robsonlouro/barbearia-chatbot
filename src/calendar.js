@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
 import { upsertAppointment } from './db.js';
+import { insertGoogleCalendarEvent } from './google-calendar-idempotency.js';
 
 function getCalendar() {
   if (!config.serviceAccountJson) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON não configurado.');
@@ -64,22 +65,29 @@ export function buildSlots(day, duration, busyEvents, runtime = defaultBusinessR
   return slots;
 }
 
-export async function createBooking({ service, start, customerName, chatId }, runtime = defaultBusinessRuntime) {
+export async function createBooking({ service, start, customerName, chatId, idempotencyKey }, runtime = defaultBusinessRuntime) {
   const end = start.plus({ minutes: service.duration });
   if (config.appsScriptUrl) {
     const booking = await appsScriptRequest({
       action: 'createBooking',
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       summary: `${service.name} — ${customerName}`,
       description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
       start: start.toISO(),
       end: end.toISO(),
     });
-    await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: booking.id });
+    if (idempotencyKey && booking.idempotencyKey !== idempotencyKey) {
+      throw new Error('O Apps Script não confirmou a chave idempotente da reserva.');
+    }
+    await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: booking.id, idempotencyKey });
     return booking;
   }
   const calendar = getCalendar();
-  const response = await calendar.events.insert({
+  const event = await insertGoogleCalendarEvent({
+    calendar,
     calendarId: config.calendarId,
+    businessId: runtime.businessId,
+    idempotencyKey,
     requestBody: {
       summary: `${service.name} — ${customerName}`,
       description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
@@ -87,6 +95,6 @@ export async function createBooking({ service, start, customerName, chatId }, ru
       end: { dateTime: end.toISO(), timeZone: runtime.timezone },
     },
   });
-  await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: response.data.id });
-  return { id: response.data.id, htmlLink: response.data.htmlLink };
+  await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: event.id, idempotencyKey });
+  return { id: event.id, htmlLink: event.htmlLink };
 }
