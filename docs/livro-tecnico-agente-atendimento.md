@@ -529,3 +529,6 @@ O campo `workflow.goal` precisa refletir uma capacidade real do sistema. O valid
 A validação agora aceita somente `appointment` e `general`. Para `order`, retorna um erro explícito dizendo que as capacidades de pedido ainda não estão implementadas. Isso mantém a configuração honesta enquanto não existir o conjunto de capacidades e executor de pedidos. Também não permite definir `requireCustomerConfirmation=false` em um fluxo de agendamento: a regra efetiva do executor exige confirmação do cliente, então aceitar um valor divergente seria uma promessa sem efeito.
 
 Os testes de `business-config` verificam a rejeição do fluxo de pedidos ainda indisponível e da tentativa de desativar confirmação. **Trade-off:** limitar cedo evita configurações inválidas, mas a pizzaria só poderá ser cadastrada depois de implementarmos e testarmos o fluxo de pedidos de ponta a ponta.
+
+
+**Validação desta etapa:** workflow `Tests` passou para `b223d486161632da96086fe58439c9ffc788e1dc`; `node --check src/index.js` passou e os 55 testes passaram (0 falhas). Esta validação cobre o estado imediatamente anterior a esta atualização documental.
