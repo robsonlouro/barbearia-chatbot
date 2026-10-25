@@ -97,3 +97,32 @@ test('booking operations keep schedules and catalogs isolated by business runtim
   assert.equal(confirmed.booking.id, 'barbearia-classica:corte');
   assert.ok(calls.filter((call) => call.businessId === 'barbearia-oeste').every((call) => call.duration === undefined || call.duration === 60));
 });
+
+test('passes the approval idempotency key to the calendar adapter', async () => {
+  const config = await readConfig();
+  const runtime = createBusinessRuntime(config);
+  let receivedKey;
+  const calendar = {
+    async listBusyEvents() { return []; },
+    buildSlots(day, duration) {
+      const start = nextWeekday(2, runtime.timezone).set({ hour: 9, minute: 0 });
+      return [start];
+    },
+    async createBooking({ idempotencyKey }) {
+      receivedKey = idempotencyKey;
+      return { id: 'event-idempotent' };
+    },
+  };
+  const bookingService = createBookingService({ runtime, calendar });
+  const start = nextWeekday(2, runtime.timezone).set({ hour: 9, minute: 0 });
+
+  await bookingService.confirmBooking({
+    serviceId: 'corte',
+    start,
+    customerName: 'Cliente',
+    chatId: 'customer-1',
+    idempotencyKey: 'approval-123',
+  });
+
+  assert.equal(receivedKey, 'approval-123');
+});
