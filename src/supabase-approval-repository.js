@@ -139,6 +139,30 @@ export function createSupabaseApprovalRepository(client, businessId, now = () =>
     requireMutation(data, error, 'release', approvalId);
   }
 
+  async function cancelPending(approvalId, identity) {
+    if (identity?.businessId !== scopedBusinessId ||
+        typeof identity?.channel !== 'string' ||
+        typeof identity?.externalId !== 'string') {
+      throw new Error('Identidade do solicitante inválida para cancelar aprovação.');
+    }
+    const { data, error } = await client
+      .from(tableName)
+      .update({
+        status: 'cancelled',
+        reviewed_by: 'customer',
+        reviewed_at: now().toISOString(),
+      })
+      .eq('business_id', scopedBusinessId)
+      .eq('approval_id', approvalId)
+      .eq('channel', identity.channel)
+      .eq('channel_user_id', identity.externalId)
+      .eq('status', 'pending')
+      .select('approval_id')
+      .maybeSingle();
+    if (error) throw new Error(`Supabase approvals (cancel): ${error.message}`);
+    return Boolean(data);
+  }
+
   async function failNotification(approvalId, info) {
     const { data, error } = await client
       .from(tableName)
@@ -154,5 +178,5 @@ export function createSupabaseApprovalRepository(client, businessId, now = () =>
     requireMutation(data, error, 'failNotification', approvalId);
   }
 
-  return Object.freeze({ create, get, claimPending, complete, release, failNotification });
+  return Object.freeze({ create, get, claimPending, complete, release, failNotification, cancelPending });
 }
