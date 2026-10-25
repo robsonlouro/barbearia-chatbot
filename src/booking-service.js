@@ -37,13 +37,13 @@ export function createBookingService({ runtime, calendar }) {
       .some((slot) => slot.toISO() === start.toISO());
   }
 
-  async function confirmBooking({ serviceId, start, customerName, chatId }) {
+  async function confirmBooking({ serviceId, start, customerName, chatId, idempotencyKey }) {
     const service = findServiceById(serviceId);
     if (!service || !start?.isValid) throw new Error('Serviço ou horário inválido.');
     if (!(await isSlotAvailable({ serviceId, start }))) {
       throw new Error('Esse horário não está mais disponível. Consulte os horários novamente.');
     }
-    const booking = await calendar.createBooking({ service, start, customerName, chatId }, runtime);
+    const booking = await calendar.createBooking({ service, start, customerName, chatId, idempotencyKey }, runtime);
     return { booking, service, start };
   }
 
