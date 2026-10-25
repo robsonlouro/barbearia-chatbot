@@ -1,5 +1,7 @@
 -- Escopa sessões e dados operacionais por negócio.
 -- Dados legados pertencem à configuração única anterior: barbearia-classica.
+-- Antes de aplicar, conferir contagens e o escopo real dos dados em cada tabela.
+-- Se o banco já recebeu dados de outra empresa, interromper e adaptar o backfill.
 -- Preparar/revisar antes da aplicação; não executar como parte da CI.
 begin;
 
