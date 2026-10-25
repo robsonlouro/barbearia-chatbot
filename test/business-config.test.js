@@ -62,3 +62,22 @@ test('rejects malformed JSON configuration when loading from disk', async () => 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('rejects order workflows until order capabilities are implemented', async () => {
+  const config = await readBusinessConfig();
+  config.workflow.goal = 'order';
+  config.workflow.collect = ['products', 'deliveryAddress'];
+  config.capabilities = ['order.prepare', 'order.confirm'];
+  config.catalog.products = [{ id: 'pizza', name: 'Pizza', price: 50 }];
+
+  const issues = validateBusinessConfig(config);
+  assert.ok(issues.some((issue) => issue.includes('workflow.goal=order ainda não é suportado')));
+});
+
+test('does not allow appointment config to disable explicit customer confirmation', async () => {
+  const config = await readBusinessConfig();
+  config.policies.requireCustomerConfirmation = false;
+
+  const issues = validateBusinessConfig(config);
+  assert.ok(issues.some((issue) => issue.includes('requireCustomerConfirmation deve ser true')));
+});
