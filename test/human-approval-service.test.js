@@ -170,6 +170,11 @@ test('only an authorized approver can execute an approved action once', async ()
       idempotencyKey: 'approval-1',
       businessId: 'barbearia-classica',
       configVersion: 1,
+      identity: {
+        businessId: 'barbearia-classica',
+        channel: 'telegram',
+        externalId: 'customer-1',
+      },
     },
   });
   assert.equal((await h.service.review({
