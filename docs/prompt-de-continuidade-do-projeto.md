@@ -260,3 +260,16 @@ O schema contém a nova coluna/índice e a migração preparada é `supabase/mig
 O Apps Script não foi encontrado no repositório. O adaptador inclui a chave na solicitação e exige seu eco na resposta, mas isso sozinho não prova deduplicação. O endpoint externo precisa armazenar a chave atomicamente e devolver a reserva original em repetição; auditar e testar esse comportamento antes de usar esse adaptador com aprovação humana.
 
 Testes novos: `test/google-calendar-idempotency.test.js`, `test/supabase-appointment-repository.test.js` e propagação em `test/booking-runtime.test.js`. CI passou no commit `cb021240cdeb68ee748c277f961858ed42cc08cb`: sintaxe aprovada e 94 testes passaram. A aprovação ainda não está ligada ao Telegram/IA; próxima fatia é fechar a operação segura do Apps Script e integrar executor/comandos sem habilitar a política por padrão. PR #1 permanece draft; nenhuma migração aplicada.
+
+
+### Atualização — aprovação de agendamento no Telegram
+
+O novo `src/appointment-confirmation.js` centraliza a política e é usado pelo fluxo guiado e pela IA. Para `appointment.confirm`, se o negócio exigir revisão, não há fallback para gravação direta. Configuração atual mantém a política desativada por padrão.
+
+Para ativar em desenvolvimento são necessários: `TELEGRAM_APPROVAL_ADMIN_IDS`, Supabase com migrações de escopo, aprovações e idempotência aplicadas na ordem revisada, e adaptador de calendário certificado. `src/index.js` oferece `/aprovar APPROVAL_ID` e `/rejeitar APPROVAL_ID`; cliente cancela uma aprovação ainda pendente com `/cancelar`. As aprovações são escopadas ao negócio/canal/contato e reivindicadas atomicamente. A sessão é persistida antes de notificar os aprovadores. IA retorna resposta fixa de pendência e não pode declarar sucesso baseado só em texto gerado.
+
+Se `GOOGLE_APPS_SCRIPT_URL` estiver definido, `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED=true` é necessário para aceitar novas solicitações, e só deve ser habilitado após atualizar/testar o endpoint externo. O código do Apps Script não está neste repositório. Com suporte ausente, a política exige aprovação mas o fluxo falha fechado e não agenda diretamente.
+
+Testes: caminho direto e por aprovação/indisponibilidade em `test/appointment-confirmation.test.js`; persistência antes de notificar e falhas em `test/human-approval-service.test.js`; idempotência Google/Supabase e passagem pelo serviço de reserva. CI passou no commit `d1d2ddda1e0f1b6291bb33bb114200e014b6c203`: sintaxe aprovada e 102 testes passaram.
+
+**Não aplicar migrações nem habilitar a política em produção ainda.** O canal de revisão atual é somente Telegram, as migrações continuam pendentes e nenhum teste de integração com serviços reais foi executado. PR #1 segue draft, não mesclado.
