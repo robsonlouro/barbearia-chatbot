@@ -306,3 +306,28 @@ test('cannot cancel an approval after an approver has claimed it', async () => {
     status: 'cannot_cancel',
   });
 });
+
+test('does not retry an action when saving its successful result fails', async () => {
+  const h = await setup();
+  await requestApproval(h);
+  const complete = h.repository.complete;
+  h.repository.complete = async (...args) => {
+    throw new Error('persistência temporariamente indisponível');
+  };
+
+  assert.deepEqual(await h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  }), { status: 'completion_failed', approvalId: 'approval-1' });
+  assert.equal(h.records.get('approval-1').status, 'processing');
+  assert.equal(h.calls.length, 1);
+
+  assert.deepEqual(await h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  }), { status: 'not_pending' });
+  assert.equal(h.calls.length, 1);
+  h.repository.complete = complete;
+});
