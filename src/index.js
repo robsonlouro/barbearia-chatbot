@@ -12,6 +12,10 @@ import { answerWithAI } from './ai.js';
 import { businessIdentity } from './identity.js';
 import { parseReplyCommand, parseResumeCommand } from './handoff.js';
 import { createHandoffService, isHandoffActive } from './handoff-service.js';
+import { supabase } from './db.js';
+import { createSupabaseApprovalRepository } from './supabase-approval-repository.js';
+import { createHumanApprovalService } from './human-approval-service.js';
+import { createAppointmentConfirmationService } from './appointment-confirmation.js';
 
 const bot = new Bot(config.telegramToken);
 const businessRuntime = defaultBusinessRuntime;
@@ -42,11 +46,89 @@ const handoffService = createHandoffService({
   sendMessage: (chatId, message) => bot.api.sendMessage(chatId, message),
 });
 
+async function notifyApprovalAdmins({ approvalId, summary }) {
+  const message = `📅 Aprovação de agendamento necessária
+${businessRuntime.business.displayName}
+${summary}
+
+Aprovar: /aprovar ${approvalId}
+Rejeitar: /rejeitar ${approvalId}`;
+  const results = await Promise.allSettled(
+    config.telegramApprovalAdminIds.map((id) => bot.api.sendMessage(id, message)),
+  );
+  return results.filter((result) => result.status === 'fulfilled').length;
+}
+
+const approvalRepository = supabase
+  ? createSupabaseApprovalRepository(supabase, businessRuntime.businessId)
+  : null;
+const approvalInfrastructureReady = Boolean(
+  approvalRepository &&
+  config.telegramApprovalAdminIds.length > 0 &&
+  (!config.appsScriptUrl || config.appsScriptIdempotencyEnabled),
+);
+const humanApprovalService = approvalInfrastructureReady
+  ? createHumanApprovalService({
+    runtime: businessRuntime,
+    repository: approvalRepository,
+    authorizedApproverIds: config.telegramApprovalAdminIds,
+    notifyApprovers: notifyApprovalAdmins,
+    executors: {
+      'appointment.confirm': async (payload, context) => {
+        if (context.identity.channel !== 'telegram') {
+          throw Object.assign(new Error('Este executor ainda aceita apenas solicitações Telegram.'), { safeToRetry: true });
+        }
+        const service = bookingService.findServiceById(payload.serviceId);
+        const start = DateTime.fromISO(payload.start || '', { zone: businessRuntime.timezone });
+        if (!service || !start.isValid) {
+          throw Object.assign(new Error('Os dados da reserva não são mais válidos.'), { safeToRetry: true });
+        }
+        const confirmed = await bookingService.confirmBooking({
+          serviceId: service.id,
+          start,
+          customerName: payload.customerName || 'Cliente',
+          chatId: context.identity.externalId,
+          idempotencyKey: context.idempotencyKey,
+        });
+        return {
+          bookingId: confirmed.booking.id,
+          serviceId: confirmed.service.id,
+          serviceName: confirmed.service.name,
+          start: confirmed.start.toISO(),
+          calendarEventId: confirmed.booking.id,
+        };
+      },
+    },
+  })
+  : null;
+const appointmentConfirmation = createAppointmentConfirmationService({
+  runtime: businessRuntime,
+  bookingService,
+  humanApprovalService,
+});
+
+async function cancelPendingApproval(identity, session) {
+  if (!session?.pendingApprovalId) return { status: 'none' };
+  if (!humanApprovalService) return { status: 'unavailable' };
+  try {
+    return await humanApprovalService.cancel({ approvalId: session.pendingApprovalId, identity });
+  } catch (error) {
+    console.error('Falha ao cancelar aprovação pendente:', error);
+    return { status: 'unavailable' };
+  }
+}
+
 async function welcome(ctx) {
   const identity = identityFor(ctx);
   const session = await getSession(identity);
   if (activeHandoff(session)) {
     return ctx.reply('Seu atendimento está com uma pessoa da equipe. Ela responderá por aqui assim que possível.');
+  }
+  if (session.pendingApprovalId) {
+    const cancelled = await cancelPendingApproval(identity, session);
+    if (cancelled.status !== 'cancelled') {
+      return ctx.reply('Seu agendamento está em análise pela equipe e não pode ser reiniciado agora. Para acompanhar, aguarde uma resposta; se necessário, use /cancelar.');
+    }
   }
   await clearSession(identity);
   await ctx.reply(`Olá! Eu sou o assistente da ${businessRuntime.business.displayName}.\n\nQual serviço você deseja agendar?`, { reply_markup: serviceKeyboard() });
@@ -78,6 +160,12 @@ bot.command('cancelar', async (ctx) => {
   const session = await getSession(identity);
   if (activeHandoff(session)) {
     return ctx.reply('Seu atendimento está com uma pessoa da equipe. Peça a ela para encerrar o atendimento humano antes de reiniciar o agendamento.');
+  }
+  if (session.pendingApprovalId) {
+    const cancelled = await cancelPendingApproval(identity, session);
+    if (cancelled.status !== 'cancelled') {
+      return ctx.reply('A equipe já está analisando este agendamento ou não consegui consultar seu estado. Não consigo cancelar agora.');
+    }
   }
   await clearSession(identity);
   await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.');
@@ -117,6 +205,82 @@ bot.command('retomar', async (ctx) => {
   }
   await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
 });
+
+async function reviewApproval(ctx, decision) {
+  if (!config.telegramApprovalAdminIds.includes(String(ctx.from?.id))) {
+    return ctx.reply('Você não tem permissão para usar esse comando.');
+  }
+  if (!humanApprovalService || !approvalRepository) {
+    return ctx.reply('O fluxo de aprovação não está disponível. Confira as configurações, as migrações e o adaptador de agenda.');
+  }
+  const approvalId = String(ctx.match || '').trim().split(/\s+/)[0];
+  if (!approvalId) return ctx.reply(`Uso: /${decision === 'approve' ? 'aprovar' : 'rejeitar'} APPROVAL_ID`);
+
+  try {
+    const record = await approvalRepository.get(approvalId);
+    if (!record || record.businessId !== businessRuntime.businessId) {
+      return ctx.reply('Solicitação de aprovação não encontrada.');
+    }
+    if (record.channel !== 'telegram') {
+      return ctx.reply('Esta solicitação pertence a outro canal e não pode ser revisada por este bot Telegram.');
+    }
+
+    const result = await humanApprovalService.review({
+      approvalId,
+      approverId: ctx.from.id,
+      decision,
+    });
+    const identity = businessIdentity(record.businessId, record.channel, record.externalId);
+
+    if (result.status === 'approved') {
+      await clearSession(identity);
+      const booking = result.result;
+      const start = DateTime.fromISO(booking.start, { zone: businessRuntime.timezone });
+      const customerMessage = start.isValid
+        ? `Agendamento confirmado pela equipe!\n\n${booking.serviceName}\n${formatDate(start, businessRuntime)} às ${formatTime(start)}\n\nAté lá!`
+        : 'Agendamento confirmado pela equipe. Até lá!';
+      try {
+        await bot.api.sendMessage(record.externalId, customerMessage);
+        return ctx.reply(`Agendamento ${approvalId} aprovado e cliente avisado.`);
+      } catch (error) {
+        console.error('Agendamento aprovado, mas falhou o aviso ao cliente:', error);
+        return ctx.reply(`Agendamento ${approvalId} aprovado, mas não consegui avisar o cliente.`);
+      }
+    }
+    if (result.status === 'rejected' || result.status === 'stale') {
+      await clearSession(identity);
+      const message = result.status === 'rejected'
+        ? 'A equipe não confirmou este agendamento. Digite /start para escolher outro horário.'
+        : 'A configuração da agenda mudou e a solicitação expirou. Digite /start para consultar novamente.';
+      try {
+        await bot.api.sendMessage(record.externalId, message);
+        return ctx.reply(result.status === 'rejected' ? 'Solicitação rejeitada; cliente avisado.' : 'Solicitação expirada; cliente avisado.');
+      } catch (error) {
+        console.error('Falha ao avisar cliente sobre resultado da aprovação:', error);
+        return ctx.reply('Decisão registrada, mas não consegui avisar o cliente.');
+      }
+    }
+    if (result.status === 'execution_failed') {
+      return ctx.reply('A reserva não foi criada e o erro foi classificado como seguro para nova tentativa. A solicitação continua pendente.');
+    }
+    if (result.status === 'execution_uncertain' || result.status === 'completion_failed') {
+      try {
+        await bot.api.sendMessage(record.externalId, 'A equipe está verificando o resultado do agendamento. Não envie outra solicitação; avisaremos você assim que confirmarmos.');
+      } catch (error) {
+        console.error('Falha ao avisar cliente sobre reconciliação manual:', error);
+      }
+      return ctx.reply('Resultado externo incerto. A solicitação ficou bloqueada para evitar duplicidade; confira Google Calendar e Supabase antes de qualquer reconciliação.');
+    }
+    if (result.status === 'unauthorized') return ctx.reply('Você não tem permissão para usar esse comando.');
+    return ctx.reply('Essa solicitação não está mais pendente e não foi executada novamente.');
+  } catch (error) {
+    console.error('Falha ao revisar aprovação humana:', error);
+    return ctx.reply('Não consegui revisar a solicitação. Ela não deve ser reenviada até conferirmos seu estado.');
+  }
+}
+
+bot.command('aprovar', (ctx) => reviewApproval(ctx, 'approve'));
+bot.command('rejeitar', (ctx) => reviewApproval(ctx, 'reject'));
 
 async function blockIfHandoff(ctx) {
   const session = await getSession(identityFor(ctx));
@@ -179,17 +343,55 @@ bot.callbackQuery('confirm:no', async (ctx) => {
 
 bot.callbackQuery('confirm:yes', async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
-  const session = await getSession(identityFor(ctx));
+  const identity = identityFor(ctx);
+  const session = await getSession(identity);
+  if (session.pendingApprovalId) {
+    await ctx.answerCallbackQuery({ text: 'Este agendamento já aguarda análise.' });
+    return ctx.reply('Seu agendamento já foi encaminhado para a equipe. Você pode cancelá-lo com /cancelar.');
+  }
   try {
     const start = DateTime.fromISO(session.start, { zone: businessRuntime.timezone });
-    const confirmed = await bookingService.confirmBooking({ serviceId: session.serviceId, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
-    await clearSession(identityFor(ctx));
+    const outcome = await appointmentConfirmation.confirm({
+      identity,
+      serviceId: session.serviceId,
+      start,
+      customerName: session.customerName || ctx.from.first_name,
+    });
+    if (outcome.status === 'approval_unavailable') {
+      await ctx.answerCallbackQuery({ text: 'Aprovação não disponível.' });
+      return ctx.reply('Este negócio exige aprovação da equipe, mas o recurso não está configurado. O agendamento não foi criado.');
+    }
+    if (outcome.status === 'notification_failed') {
+      await ctx.answerCallbackQuery({ text: 'Não consegui avisar a equipe.' });
+      return ctx.reply('Não consegui avisar a equipe. O agendamento não foi criado; tente novamente mais tarde.');
+    }
+    if (outcome.status === 'pending') {
+      await saveSession(identity, {
+        ...session,
+        step: 'awaiting_staff',
+        pendingApprovalId: outcome.approvalId,
+      });
+      const currentApproval = await approvalRepository.get(outcome.approvalId);
+      if (currentApproval?.status !== 'pending') {
+        await clearSession(identity);
+        await ctx.answerCallbackQuery();
+        return ctx.reply('A equipe já processou sua solicitação. Confira as mensagens do bot para ver o resultado.');
+      }
+      await ctx.answerCallbackQuery();
+      return ctx.reply('Solicitei a aprovação da equipe para este horário. Avisarei você quando houver uma decisão. Para cancelar enquanto ainda aguarda, use /cancelar.');
+    }
+    if (outcome.status !== 'confirmed') {
+      await ctx.answerCallbackQuery({ text: 'Não consegui validar o agendamento.' });
+      return ctx.reply('Não consegui validar esse agendamento. Inicie novamente com /start.');
+    }
+    const confirmed = outcome.booking;
+    await clearSession(identity);
     await ctx.answerCallbackQuery();
     await ctx.reply(`Agendamento confirmado!\n\n${confirmed.service.name}\n${formatDate(confirmed.start, businessRuntime)} às ${formatTime(confirmed.start)}\n\nAté lá!`);
   } catch (error) {
-    console.error(error);
+    console.error('Falha ao confirmar ou solicitar aprovação:', error);
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
-    await ctx.reply('Tive um problema ao gravar na agenda. Verifique a configuração do Google Calendar e tente novamente.');
+    await ctx.reply('Tive um problema ao gravar o agendamento ou solicitar a aprovação. Ele não deve ser considerado confirmado.');
   }
 });
 
@@ -210,6 +412,9 @@ bot.on('message:text', async (ctx) => {
     }
     return; // Não executar IA nem fluxo guiado durante o handoff.
   }
+  if (session.pendingApprovalId) {
+    return ctx.reply('Seu agendamento está aguardando a equipe. Para cancelar enquanto ainda não foi analisado, use /cancelar.');
+  }
   if (config.openaiApiKey) {
     try {
       const reply = await answerWithAI({
@@ -218,6 +423,7 @@ bot.on('message:text', async (ctx) => {
         customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '),
         session,
         businessRuntime,
+        humanApprovalService,
       });
       return ctx.reply(reply);
     } catch (error) {
