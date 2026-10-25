@@ -39,6 +39,7 @@ export function createHumanApprovalService({
   if (typeof idFactory !== 'function') throw new Error('idFactory deve ser uma função.');
 
   const approvers = new Set(authorizedApproverIds.map((id) => String(id).trim()).filter(Boolean));
+  if (approvers.size === 0) throw new Error('É necessário configurar ao menos um aprovador autorizado.');
 
   async function request({ identity: identityValue, capability, payload, summary }) {
     const identity = normalizeIdentity(identityValue);
@@ -123,6 +124,7 @@ export function createHumanApprovalService({
         businessId: record.businessId,
         configVersion: record.configVersion,
       });
+      if (result === undefined || result === null) throw new Error('O executor não retornou um resultado válido.');
       await repository.complete(approvalId, {
         status: 'approved',
         reviewedBy: approverId,
