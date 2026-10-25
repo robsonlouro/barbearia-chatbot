@@ -41,7 +41,7 @@ export function createHumanApprovalService({
   const approvers = new Set(authorizedApproverIds.map((id) => String(id).trim()).filter(Boolean));
   if (approvers.size === 0) throw new Error('É necessário configurar ao menos um aprovador autorizado.');
 
-  async function request({ identity: identityValue, capability, payload, summary }) {
+  async function request({ identity: identityValue, capability, payload, summary, onPending }) {
     const identity = normalizeIdentity(identityValue);
     if (!identity.businessId || identity.businessId !== runtime.businessId) {
       throw new Error('A solicitação de aprovação pertence a outro negócio ou não tem escopo.');
@@ -72,6 +72,20 @@ export function createHumanApprovalService({
       createdAt: isoNow(now),
     });
     await repository.create(record);
+    if (onPending !== undefined && typeof onPending !== 'function') {
+      throw new Error('onPending deve ser uma função.');
+    }
+    if (onPending) {
+      try {
+        await onPending({ approvalId });
+      } catch (error) {
+        await repository.failNotification(approvalId, {
+          failedAt: isoNow(now),
+          error: error?.message || 'Falha ao salvar o estado da conversa.',
+        });
+        return { status: 'notification_failed', approvalId };
+      }
+    }
 
     let delivered = 0;
     try {
