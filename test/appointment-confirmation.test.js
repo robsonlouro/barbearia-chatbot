@@ -83,6 +83,29 @@ test('fails closed when approval is required but approval infrastructure is unav
   assert.equal(directCalls, 0);
 });
 
+test('does not request approval through an uncertified calendar adapter', async () => {
+  const config = await readConfig();
+  config.policies.staffApprovalCapabilities = ['appointment.confirm'];
+  const runtime = createBusinessRuntime(config);
+  let requestCalls = 0;
+  let directCalls = 0;
+  const service = createAppointmentConfirmationService({
+    runtime,
+    approvalAvailable: false,
+    humanApprovalService: { async request() { requestCalls += 1; return { status: 'pending' }; } },
+    bookingService: { async confirmBooking() { directCalls += 1; return {}; } },
+  });
+
+  assert.deepEqual(await service.confirm({
+    identity: businessIdentity(runtime.businessId, 'telegram', 'chat-1'),
+    serviceId: 'corte',
+    start: start(runtime),
+    customerName: 'Robson',
+  }), { status: 'approval_unavailable' });
+  assert.equal(requestCalls, 0);
+  assert.equal(directCalls, 0);
+});
+
 test('rejects identities scoped to a different business', async () => {
   const runtime = createBusinessRuntime(await readConfig());
   const service = createAppointmentConfirmationService({
