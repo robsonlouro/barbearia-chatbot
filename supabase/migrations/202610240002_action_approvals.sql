@@ -12,7 +12,7 @@ create table if not exists public.business_action_approvals (
   payload jsonb not null,
   summary text not null,
   status text not null default 'pending'
-    check (status in ('pending', 'processing', 'approved', 'rejected', 'stale', 'notification_failed')),
+    check (status in ('pending', 'processing', 'approved', 'rejected', 'stale', 'notification_failed', 'cancelled')),
   created_at timestamptz not null default now(),
   claimed_by text,
   claimed_at timestamptz,
