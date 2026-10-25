@@ -642,3 +642,22 @@ O Apps Script é um endpoint externo e não há implementação dele no reposit�
 **Limite:** esta fatia prepara os adaptadores, mas ainda não conecta a aprovação ao fluxo guiado/IA do Telegram. É necessário testar a migração em banco de desenvolvimento, atualizar/verificar o Apps Script se ele for o adaptador selecionado, e então compor o executor de aprovação com `bookingService.confirmBooking({ idempotencyKey })`.
 
 **Validação:** CI passou no commit `cb021240cdeb68ee748c277f961858ed42cc08cb`: verificação de sintaxe aprovada e 94 testes aprovados, nenhum falho. Nenhuma migração foi aplicada; PR #1 segue draft.
+
+
+### 11.27 Aprovação humana conectada ao Telegram
+
+Os dois caminhos de confirmação agora passam por `src/appointment-confirmation.js`: o botão do fluxo guiado e a ferramenta da IA consultam a mesma política `staffApprovalCapabilities`. Se `appointment.confirm` não exige aprovação, a reserva continua direta, como antes. Se exige e a infraestrutura necessária está indisponível, ambos falham fechados: não gravam a reserva.
+
+Quando a aprovação está ativa, o serviço cria um registro no Supabase e chama `onPending` para salvar `pendingApprovalId` na sessão **antes** de notificar a equipe. Essa ordem evita que alguém aprove rapidamente e a sessão do cliente seja gravada depois como ainda pendente. Se não for possível salvar a sessão, a solicitação é marcada `notification_failed` e a equipe não é notificada.
+
+Os aprovadores definidos por `TELEGRAM_APPROVAL_ADMIN_IDS` recebem `/aprovar APPROVAL_ID` e `/rejeitar APPROVAL_ID`. Ambos os comandos verificam o ID autorizado e o escopo do negócio; o handler Telegram só revisa pedidos cujo canal é Telegram. A execução recebe a identidade persistida e a chave da aprovação e chama o serviço comum de agendamento. A reivindicação atômica impede dois aprovadores de executar a mesma solicitação. O cliente pode cancelar enquanto a solicitação ainda está pendente; `/start` e mensagens comuns não apagam nem substituem uma aprovação em andamento.
+
+Na conversa por IA, a ferramenta retorna o estado estruturado `pending_approval`; o código responde com uma mensagem fixa de “aguarda aprovação”, sem pedir ao modelo que interprete ou declare o resultado. O modelo não pode anunciar que o agendamento foi confirmado até que um aprovador execute a ação e o resultado seja persistido.
+
+A configuração atual da barbearia continua com `staffApprovalCapabilities: []`, portanto o novo fluxo fica **desativado por padrão**. A infraestrutura só aceita novos pedidos se houver Supabase, aprovadores e um adaptador compatível. Quando Apps Script está configurado, `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED=true` é requisito explícito. O endpoint ainda precisa ser atualizado e testado para armazenar a chave atomicamente; devolver a chave na resposta é apenas um reconhecimento de protocolo. Sem essa opção, novos pedidos de aprovação por esse adaptador falham fechados, mas os comandos permanecem disponíveis para rejeitar ou reconciliar registros já existentes.
+
+`.env.example` e o README documentam as variáveis e comandos. Testes em `test/appointment-confirmation.test.js` cobrem o caminho direto, pedido de aprovação, indisponibilidade e isolamento; os testes do serviço de aprovação cobrem persistência antes da notificação e falha ao salvar a sessão; os testes de agendamento e adaptadores cobrem passagem da chave e retries seguros.
+
+**Limites operacionais:** o Telegram é o único canal integrado para revisar aprovações. O Instagram não está conectado a esses comandos. As migrações de escopo de negócio, aprovações e chave idempotente continuam preparadas e **não foram aplicadas**; devem ser validadas e aplicadas na ordem planejada antes de ativar a política em produção. A agenda Google e o Supabase simulados não substituem um teste de integração em ambiente de desenvolvimento. Falhas incertas ficam em `processing` para reconciliação manual.
+
+**Validação:** CI passou no commit `d1d2ddda1e0f1b6291bb33bb114200e014b6c203`: sintaxe aprovada, 102 testes aprovados e nenhum falho. PR #1 continua draft e sem merge.
