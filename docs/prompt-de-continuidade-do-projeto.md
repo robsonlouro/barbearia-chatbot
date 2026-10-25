@@ -249,3 +249,14 @@ CI passou no commit `1a1fe37858e8c082bddfd2be99f1ce43aa0cb3e7`: syntax check apr
 src/human-approval-service.js não deve devolver a aprovação para pending quando a capacidade externa já retornou sucesso, mas repository.complete falhou. Agora retorna completion_failed e conserva processing se a ação externa retornou sucesso, mas o registro final falhou. Uma falha do executor só libera retry quando o erro tiver safeToRetry=true, declaração explícita de que nenhum efeito ocorreu; timeout e erro de rede ambíguos retornam execution_uncertain e conservam processing. Testes cobrem ambos os caminhos.
 
 **Limite e próxima decisão:** completion_failed exige reconciliação operacional manual; o adaptador atual de calendário não honra idempotencyKey e o fluxo Telegram ainda não usa o serviço de aprovação. Não conectar aprovação ao agendamento até definir reconciliação e idempotência ponta a ponta. CI passou no commit `796819eafd0b33eff37c68dff17b998aed3a2b33`: sintaxe aprovada, 86 testes aprovados, 0 falhas. As migrações Supabase permanecem preparadas e não aplicadas; PR #1 continua draft e não mesclado.
+
+
+### Atualização — idempotência do agendamento
+
+`src/booking-service.js` repassa `idempotencyKey` ao adaptador. `src/google-calendar-idempotency.js` deriva ID determinístico por negócio + chave, insere no Google Calendar e, em conflito, busca e valida o evento já existente. `src/supabase-appointment-repository.js` usa upsert por `business_id,idempotency_key`; gravações legadas sem chave continuam usando insert.
+
+O schema contém a nova coluna/índice e a migração preparada é `supabase/migrations/202610240003_appointment_idempotency.sql`. **Não aplicar a migração**; antes de ativar o fluxo que usa a chave, aplicar e verificar todas as migrações pendentes num ambiente de desenvolvimento, conforme o plano de backfill já documentado.
+
+O Apps Script não foi encontrado no repositório. O adaptador inclui a chave na solicitação e exige seu eco na resposta, mas isso sozinho não prova deduplicação. O endpoint externo precisa armazenar a chave atomicamente e devolver a reserva original em repetição; auditar e testar esse comportamento antes de usar esse adaptador com aprovação humana.
+
+Testes novos: `test/google-calendar-idempotency.test.js`, `test/supabase-appointment-repository.test.js` e propagação em `test/booking-runtime.test.js`. CI passou no commit `cb021240cdeb68ee748c277f961858ed42cc08cb`: sintaxe aprovada e 94 testes passaram. A aprovação ainda não está ligada ao Telegram/IA; próxima fatia é fechar a operação segura do Apps Script e integrar executor/comandos sem habilitar a política por padrão. PR #1 permanece draft; nenhuma migração aplicada.
