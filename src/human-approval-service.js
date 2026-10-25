@@ -1,0 +1,143 @@
+import { randomUUID } from 'node:crypto';
+import { normalizeIdentity } from './identity.js';
+
+function requireText(value, field) {
+  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${field} deve ser um texto não vazio.`);
+  return value.trim();
+}
+
+function isoNow(now) {
+  const value = now();
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) throw new Error('now deve retornar uma data válida.');
+  return value.toISOString();
+}
+
+const repositoryMethods = ['create', 'get', 'claimPending', 'complete', 'release', 'failNotification'];
+
+export function createHumanApprovalService({
+  runtime,
+  repository,
+  authorizedApproverIds,
+  notifyApprovers,
+  executors,
+  idFactory = randomUUID,
+  now = () => new Date(),
+}) {
+  if (!runtime?.businessId) throw new Error('BusinessRuntime ausente.');
+  for (const method of repositoryMethods) {
+    if (typeof repository?.[method] !== 'function') {
+      throw new Error(`Repositório de aprovação inválido: ${method}.`);
+    }
+  }
+  if (!Array.isArray(authorizedApproverIds) || authorizedApproverIds.length === 0) {
+    throw new Error('É necessário configurar ao menos um aprovador autorizado.');
+  }
+  if (typeof notifyApprovers !== 'function') throw new Error('notifyApprovers deve ser uma função.');
+  if (typeof executors !== 'object' || executors === null || Array.isArray(executors)) {
+    throw new Error('executors deve ser um mapa de capacidades.');
+  }
+  if (typeof idFactory !== 'function') throw new Error('idFactory deve ser uma função.');
+
+  const approvers = new Set(authorizedApproverIds.map((id) => String(id).trim()).filter(Boolean));
+
+  async function request({ identity: identityValue, capability, payload, summary }) {
+    const identity = normalizeIdentity(identityValue);
+    if (!identity.businessId || identity.businessId !== runtime.businessId) {
+      throw new Error('A solicitação de aprovação pertence a outro negócio ou não tem escopo.');
+    }
+    const capabilityName = requireText(capability, 'capability');
+    if (!runtime.capabilities.includes(capabilityName) ||
+        !runtime.business.policies.staffApprovalCapabilities.includes(capabilityName)) {
+      throw new Error('Esta capacidade não exige aprovação humana na configuração ativa.');
+    }
+    if (typeof executors[capabilityName] !== 'function') {
+      throw new Error('Não há executor registrado para a capacidade aprovada.');
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('payload deve ser um objeto.');
+    }
+
+    const approvalId = requireText(idFactory(), 'approvalId');
+    const record = Object.freeze({
+      approvalId,
+      businessId: runtime.businessId,
+      configVersion: runtime.configVersion,
+      channel: identity.channel,
+      externalId: identity.externalId,
+      capability: capabilityName,
+      payload: structuredClone(payload),
+      summary: requireText(summary, 'summary'),
+      status: 'pending',
+      createdAt: isoNow(now),
+    });
+    await repository.create(record);
+
+    let delivered = 0;
+    try {
+      delivered = await notifyApprovers({
+        approvalId,
+        businessId: record.businessId,
+        capability: record.capability,
+        summary: record.summary,
+      });
+    } catch {
+      delivered = 0;
+    }
+    if (!Number.isInteger(delivered) || delivered < 1) {
+      await repository.failNotification(approvalId, { failedAt: isoNow(now) });
+      return { status: 'notification_failed', approvalId };
+    }
+    return { status: 'pending', approvalId };
+  }
+
+  async function review({ approvalId: approvalIdValue, approverId: approverIdValue, decision }) {
+    const approvalId = requireText(approvalIdValue, 'approvalId');
+    const approverId = String(approverIdValue ?? '').trim();
+    if (!approvers.has(approverId)) return { status: 'unauthorized' };
+    if (!['approve', 'reject'].includes(decision)) throw new Error('decision deve ser approve ou reject.');
+
+    // claimPending must atomically move pending -> processing to prevent concurrent approvals.
+    const record = await repository.claimPending(approvalId, approverId);
+    if (!record) return { status: 'not_pending' };
+    if (record.businessId !== runtime.businessId || record.configVersion !== runtime.configVersion) {
+      await repository.complete(approvalId, {
+        status: 'stale',
+        reviewedBy: approverId,
+        reviewedAt: isoNow(now),
+      });
+      return { status: 'stale' };
+    }
+    if (decision === 'reject') {
+      await repository.complete(approvalId, {
+        status: 'rejected',
+        reviewedBy: approverId,
+        reviewedAt: isoNow(now),
+      });
+      return { status: 'rejected' };
+    }
+
+    try {
+      const result = await executors[record.capability](structuredClone(record.payload), {
+        approvalId,
+        idempotencyKey: approvalId,
+        businessId: record.businessId,
+        configVersion: record.configVersion,
+      });
+      await repository.complete(approvalId, {
+        status: 'approved',
+        reviewedBy: approverId,
+        reviewedAt: isoNow(now),
+        result,
+      });
+      return { status: 'approved', approvalId, result };
+    } catch (error) {
+      await repository.release(approvalId, {
+        failedAt: isoNow(now),
+        error: error?.message || 'Falha desconhecida ao executar a ação aprovada.',
+      });
+      return { status: 'execution_failed', approvalId };
+    }
+  }
+
+  return Object.freeze({ request, review });
+}
