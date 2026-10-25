@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import { createBusinessRegistry } from '../src/business-registry.js';
 import { createInboundEnvelope, resolveInboundContext } from '../src/inbound-routing.js';
 
-const barber = Object.freeze({ businessId: 'barbearia-classica' });
-const pizzeria = Object.freeze({ businessId: 'pizzaria-centro' });
+const barber = Object.freeze({ businessId: 'barbearia-classica', configVersion: 1 });
+const pizzeria = Object.freeze({ businessId: 'pizzaria-centro', configVersion: 1 });
 const registry = createBusinessRegistry({
   runtimes: [barber, pizzeria],
   routeConfig: {
     version: 1,
     routes: [
-      { channel: 'telegram', channelAccountId: 'bot-1', businessId: barber.businessId },
-      { channel: 'instagram', channelAccountId: 'page-2', businessId: pizzeria.businessId },
+      { channel: 'telegram', channelAccountId: 'bot-1', businessId: barber.businessId , businessVersion: 1},
+      { channel: 'instagram', channelAccountId: 'page-2', businessId: pizzeria.businessId , businessVersion: 1},
     ],
   },
 });
