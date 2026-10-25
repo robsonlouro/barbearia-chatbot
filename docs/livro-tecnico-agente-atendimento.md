@@ -584,3 +584,16 @@ O executor recebe payload estruturado e uma chave idempotente baseada no ID da a
 **Validação:** o workflow passou no commit `e3a98ecccc5f9329400b57fd5db6a003fc360884`: `node --check src/index.js` aprovado e 76 testes aprovados, nenhum falho.
 
 **Limite atual:** o serviço não está ligado ao fluxo Telegram/IA. Ainda faltam persistência durável com claim atômico, comandos e notificações de aprovação, e revisão da interação com migração Supabase. A configuração de produção atual não pede aprovação humana; não ativar essa política até existir e validar o repositório real.
+
+
+### 11.23 Persistência atômica de aprovações no Supabase
+
+`src/supabase-approval-repository.js` implementa o port de aprovação com escopo de negócio fixado na criação do repositório. A reivindicação usa um `UPDATE` condicional em `business_id + approval_id + status=pending` e só retorna registro quando a linha foi alterada. No PostgreSQL, isso torna a transição `pending → processing` atômica: uma segunda reivindicação recebe `null`. Conclusão, rejeição, liberação após falha e falha de notificação também só alteram a linha quando o estado anterior esperado confere.
+
+A tabela `business_action_approvals` foi acrescentada a `supabase/schema.sql` e preparada em `supabase/migrations/202610240002_action_approvals.sql`. Ela guarda negócio, versão da configuração, canal/contato, capacidade, payload estruturado, resumo, estado, revisor e resultado. RLS está ligado; o desenho pressupõe acesso apenas pelo servidor com `service_role`, nunca por clientes Telegram, Instagram ou web.
+
+O serviço revalida negócio, versão, capacidade e política no momento da aprovação. Se a configuração mudou enquanto a solicitação aguardava, ela vira `stale` sem chamar o executor. `test/supabase-approval-repository.test.js` simula a atualização condicional e a disputa concorrente; `test/human-approval-service.test.js` cobre política removida antes da aprovação.
+
+**Validação:** workflow passou no commit `ed464a523d116dc6709be3e7b4fced4be1fa07c6`: sintaxe de `src/index.js` aprovada e 81 testes aprovados, nenhum falho. A suíte usa Supabase simulado; não houve conexão a banco nem validação real de SQL, políticas RLS ou migração.
+
+**Atenção operacional:** a migração ainda não foi aplicada. A migração anterior de escopo de negócio também permanece pendente; validar e planejar a ordem das duas em um ambiente de desenvolvimento antes de qualquer deploy. O serviço não está conectado aos comandos de aprovação nem ao fluxo da IA.
