@@ -493,3 +493,16 @@ Este contrato permite que Telegram, Instagram e web chat conversem com o mesmo m
 **Limite do estado atual:** o contrato e a resolução são testados, mas `src/index.js` ainda não os utiliza. O handler Telegram continua usando o runtime padrão e não foi criado adaptador Instagram nem web. Não há IDs reais de contas de canal configurados. A migração Supabase continua sem aplicação, portanto este componente não habilita atendimento multi-negócio em produção.
 
 **Validação desta fatia:** quatro testes focados passaram localmente; `node --check` passou para o módulo de roteamento e seu teste. Os dois checks do GitHub Actions passaram no commit `779f5b1`: 45 testes aprovados e nenhum falho.
+
+
+### 11.16 Carregamento de rotas e versões comerciais
+
+O registro de rotas agora pode ser montado a partir de arquivos, sem codificar cada cliente no motor. `src/business-registry-loader.js` recebe dois caminhos: o arquivo de rotas e a pasta de definições comerciais. Para cada rota, valida o identificador do negócio, exige uma versão inteira positiva e lê o arquivo correspondente no formato `{businessId}.v{businessVersion}.json`. Depois valida o conteúdo com `loadBusinessConfig`, confirma que identidade e versão do arquivo batem com o pin da rota e cria o runtime imutável.
+
+O arquivo `businesses/channel-routes.v1.json` demonstra uma rota Telegram para `barbearia-classica@1`. `telegram-primary` é apenas um alias local ilustrativo, não um identificador real da conta nem um segredo. Antes de ativar o dispatch, ele precisa ser substituído pelo ID estável obtido do adaptador Telegram. Nenhuma conta Instagram foi inventada.
+
+Uma mesma versão comercial pode ser reutilizada em várias rotas; a configuração é carregada uma vez. A mesma configuração de rotas não pode apontar o mesmo negócio a duas versões simultaneamente, pois o registry atual resolve cada negócio para um runtime único. IDs são validados antes de montar o caminho do arquivo, evitando traversal de diretório.
+
+`test/business-registry-loader.test.js` cobre resolução da rota demonstrativa, rejeição de ID inválido, divergência entre versão fixada e arquivo e conflito de versões do mesmo negócio. O loader ainda não é chamado por `src/index.js`; por isso, esta etapa prepara carregamento testável, mas não muda o fluxo ativo do bot. Instagram, web chat e migração Supabase continuam fora do dispatch de produção.
+
+**Validação desta fatia:** os testes foram adicionados, mas devem ser conferidos pelo workflow do GitHub para o commit atual. Nenhuma migração foi aplicada, nenhum PR foi mesclado e nenhuma rota de produção foi habilitada.
