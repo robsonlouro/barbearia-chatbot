@@ -38,9 +38,9 @@ export function loadBusinessRegistry({ routeConfigPath, businessesDirectory }) {
     throw new Error('routeConfig.routes deve ser uma lista.');
   }
 
-  const runtimesByVersion = new Map();
+  // Validate every pin before touching the filesystem so a broken file cannot
+  // hide a more fundamental conflict in the route definition.
   const businessVersions = new Map();
-
   for (const [index, route] of routeConfig.routes.entries()) {
     if (!route || typeof route !== 'object' || Array.isArray(route)) {
       throw new Error(`routeConfig.routes[${index}] deve ser um objeto.`);
@@ -52,16 +52,16 @@ export function loadBusinessRegistry({ routeConfigPath, businessesDirectory }) {
     if (!Number.isInteger(businessVersion) || businessVersion < 1) {
       throw new Error(`routeConfig.routes[${index}].businessVersion deve ser um inteiro maior que zero.`);
     }
-
     const pinnedVersion = businessVersions.get(businessId);
     if (pinnedVersion !== undefined && pinnedVersion !== businessVersion) {
       throw new Error(`O negócio ${businessId} referencia mais de uma versão na mesma configuração de rotas.`);
     }
     businessVersions.set(businessId, businessVersion);
+  }
 
+  const runtimesByVersion = new Map();
+  for (const [businessId, businessVersion] of businessVersions) {
     const runtimeKey = `${businessId}@${businessVersion}`;
-    if (runtimesByVersion.has(runtimeKey)) continue;
-
     const configPath = path.join(businessesDirectory, `${businessId}.v${businessVersion}.json`);
     const definition = loadBusinessConfig(configPath);
     if (definition.id !== businessId || definition.version !== businessVersion) {
