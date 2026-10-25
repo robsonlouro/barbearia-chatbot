@@ -687,3 +687,9 @@ Na preparação da validação das migrações foi encontrada uma falha de ordem
 A migração `202610240001_business_scope.sql` foi corrigida para criar `channel` e `channel_user_id`, preencher o canal legado como `telegram`, copiar `telegram_chat_id` para `channel_user_id` e somente então exigir os campos e recriar a chave composta. O preflight agora usa apenas `telegram_chat_id` e metadados já presentes no schema legado.
 
 Essa correção foi revisada estaticamente, mas ainda não foi executada contra PostgreSQL ou Supabase. O próximo passo continua sendo criar/usar um Supabase de desenvolvimento separado e executar preflight, migrações e postflight nesse ambiente, sem tocar o banco atual.
+
+### 11.30 Projeto Supabase de desenvolvimento
+
+Foi criado o projeto separado `barbearia-chatbot-dev` no Supabase Free, referência `uzfxmkpdjydpnwwtqhqp`, na região `eu-west-1` (West EU/Ireland). O projeto de produção não foi alterado.
+
+O preflight foi executado e confirmou que o projeto novo estava vazio: `public.conversation_sessions` ainda não existia. Nenhuma migração foi aplicada. A carga do schema legado pelo SQL Editor foi interrompida antes de qualquer alteração persistida porque o editor acumulou conteúdo em consultas temporárias e uma execução ficou com erro de sintaxe. A retomada deve usar uma consulta limpa, conferir o texto exibido e só então executar o schema legado, o preflight e as migrações em ordem.

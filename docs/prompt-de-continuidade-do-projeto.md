@@ -289,3 +289,9 @@ Essa etapa é documental e ainda não altera runtime, handlers ou banco. O cadas
 Na preparação da validação do banco foi encontrada uma incompatibilidade: o schema legado pode ter somente `telegram_chat_id` em `conversation_sessions`, enquanto o preflight consultava `channel` e `channel_user_id` antes de essas colunas existirem. A migração também dependia dessas colunas sem criá-las.
 
 A migração `202610240001_business_scope.sql` agora cria as colunas de canal, preenche `channel=telegram` e copia `telegram_chat_id` para `channel_user_id` antes de recriar a chave composta. O preflight foi ajustado para consultar apenas colunas existentes no schema legado. A correção ainda não foi executada contra um banco; a validação real continua dependente de um Supabase de desenvolvimento separado.
+
+### Atualização de estado — projeto Supabase de desenvolvimento
+
+Foi criado o projeto separado `barbearia-chatbot-dev` no Supabase Free, referência `uzfxmkpdjydpnwwtqhqp`, região `eu-west-1` (West EU/Ireland). O projeto atual do bot não foi alterado.
+
+O preflight executado no novo projeto confirmou que ele estava vazio (`public.conversation_sessions` ainda não existia). Nenhuma migração foi aplicada. A tentativa de carregar o schema legado pelo SQL Editor falhou antes de alterar o banco devido a conteúdo acumulado/erro de sintaxe no editor; esse caminho deve ser retomado com uma consulta limpa e validada. O estado do projeto continua sem migrações e sem tabelas do domínio.
