@@ -7,6 +7,7 @@ Copie o conteúdo de **“Instrução para a próxima sessão”** abaixo ao ini
 **Branch de trabalho:** `refactor/channel-aware-sessions`  
 **PR:** #1, aberto como draft; não mesclado  
 **Documento complementar:** [livro técnico em andamento](livro-tecnico-agente-atendimento.md)
+**Documento de desenho de identidade:** [modelo omnichannel de clientes](modelo-omnichannel-de-clientes.md)
 
 ## Instrução para a próxima sessão
 
@@ -257,7 +258,7 @@ src/human-approval-service.js não deve devolver a aprovação para pending quan
 
 O schema contém a nova coluna/índice e a migração preparada é `supabase/migrations/202610240003_appointment_idempotency.sql`. **Não aplicar a migração**; antes de ativar o fluxo que usa a chave, aplicar e verificar todas as migrações pendentes num ambiente de desenvolvimento, conforme o plano de backfill já documentado.
 
-O Apps Script não foi encontrado no repositório. O adaptador inclui a chave na solicitação e exige seu eco na resposta, mas isso sozinho não prova deduplicação. O endpoint externo precisa armazenar a chave atomicamente e devolver a reserva original em repetição; auditar e testar esse comportamento antes de usar esse adaptador com aprovação humana.
+`apps-script/Code.gs` está versionado no repositório, mas ainda não implementa idempotência. O adaptador inclui a chave na solicitação e exige seu eco na resposta, mas isso sozinho não prova deduplicação. O endpoint precisa armazenar a chave atomicamente e devolver a reserva original em repetição; atualizar e testar esse comportamento antes de usar esse adaptador com aprovação humana.
 
 Testes novos: `test/google-calendar-idempotency.test.js`, `test/supabase-appointment-repository.test.js` e propagação em `test/booking-runtime.test.js`. CI passou no commit `cb021240cdeb68ee748c277f961858ed42cc08cb`: sintaxe aprovada e 94 testes passaram. A aprovação ainda não está ligada ao Telegram/IA; próxima fatia é fechar a operação segura do Apps Script e integrar executor/comandos sem habilitar a política por padrão. PR #1 permanece draft; nenhuma migração aplicada.
 
@@ -273,3 +274,13 @@ Se `GOOGLE_APPS_SCRIPT_URL` estiver definido, `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_EN
 Testes: caminho direto e por aprovação/indisponibilidade em `test/appointment-confirmation.test.js`; persistência antes de notificar e falhas em `test/human-approval-service.test.js`; idempotência Google/Supabase e passagem pelo serviço de reserva. CI passou no commit `d1d2ddda1e0f1b6291bb33bb114200e014b6c203`: sintaxe aprovada e 102 testes passaram.
 
 **Não aplicar migrações nem habilitar a política em produção ainda.** O canal de revisão atual é somente Telegram, as migrações continuam pendentes e nenhum teste de integração com serviços reais foi executado. PR #1 segue draft, não mesclado.
+
+### Atualização de estado — modelo omnichannel de clientes
+
+Após a revisão arquitetural, foi aprovada a separação entre cadastro de cliente, identidade externa de canal e conversa. O desenho está em `docs/modelo-omnichannel-de-clientes.md`.
+
+O contrato futuro de identidade externa é `business_id + channel + channel_account_id + external_user_id`. A conversa também terá `conversation_id`; o cadastro interno terá um `customer_id` próprio. Telegram será apenas o primeiro adaptador e não terá uma tabela de clientes específica do canal.
+
+Essa etapa é documental e ainda não altera runtime, handlers ou banco. O cadastro inicial deverá coletar nome, e-mail e telefone somente depois de o roteamento da conta de canal estar conectado ao handler. O mesmo nome, e-mail ou telefone em canais diferentes não será usado para unir pessoas automaticamente; a vinculação exigirá verificação ou ação administrativa explícita.
+
+**Próximo passo aprovado:** manter a PR #1 como draft, executar a validação das migrações em um Supabase de desenvolvimento sem aplicar no ambiente atual e, em paralelo, transformar o desenho omnichannel em contratos/testes antes de implementar o primeiro cadastro no Telegram.

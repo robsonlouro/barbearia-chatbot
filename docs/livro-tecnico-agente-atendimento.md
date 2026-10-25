@@ -635,7 +635,7 @@ Essa técnica transforma uma repetição da mesma operação em leitura do event
 
 A persistência foi separada em `src/supabase-appointment-repository.js`. Para ações com chave, usa `upsert` com conflito em `business_id + idempotency_key`; gravações antigas sem chave continuam usando `insert`. O schema foi atualizado e a migração `supabase/migrations/202610240003_appointment_idempotency.sql` cria a coluna e o índice único. **A migração está preparada, mas não foi aplicada**; quando o fluxo de aprovação for ligado, a aplicação precisa preceder esse deploy.
 
-O Apps Script é um endpoint externo e não há implementação dele no repositório. O adaptador envia a chave e exige que a resposta a repita. Isso valida o protocolo de resposta, mas não prova que o endpoint deduplica: antes de habilitar aprovações nesse caminho, o script externo precisa persistir a chave atomicamente e devolver a mesma reserva em chamadas repetidas. Essa integração permanece não certificada.
+O arquivo `apps-script/Code.gs` está versionado no repositório, mas ainda é um endpoint sem idempotência implementada. O adaptador envia a chave e exige que a resposta a repita. Isso valida o protocolo de resposta, mas não prova que o endpoint deduplica: antes de habilitar aprovações nesse caminho, o script precisa persistir a chave atomicamente e devolver a mesma reserva em chamadas repetidas. Essa integração permanece não certificada.
 
 `test/google-calendar-idempotency.test.js` cobre ID estável por negócio, recuperação após conflito, rejeição de evento incompatível e propagação de timeout. `test/supabase-appointment-repository.test.js` cobre upsert repetível, compatibilidade sem chave e rejeição de chave vazia. `test/booking-runtime.test.js` verifica que o serviço passa a chave ao adaptador.
 
@@ -661,3 +661,21 @@ A configuração atual da barbearia continua com `staffApprovalCapabilities: []`
 **Limites operacionais:** o Telegram é o único canal integrado para revisar aprovações. O Instagram não está conectado a esses comandos. As migrações de escopo de negócio, aprovações e chave idempotente continuam preparadas e **não foram aplicadas**; devem ser validadas e aplicadas na ordem planejada antes de ativar a política em produção. A agenda Google e o Supabase simulados não substituem um teste de integração em ambiente de desenvolvimento. Falhas incertas ficam em `processing` para reconciliação manual.
 
 **Validação:** CI passou no commit `d1d2ddda1e0f1b6291bb33bb114200e014b6c203`: sintaxe aprovada, 102 testes aprovados e nenhum falho. PR #1 continua draft e sem merge.
+
+### 11.28 Modelo omnichannel de clientes — decisão de desenho
+
+A primeira ideia de cadastro, específica para o Telegram, foi descartada como contrato permanente. O identificador do Telegram deve ser uma identidade externa de canal, não a identidade universal do cliente. O desenho aprovado está detalhado em `docs/modelo-omnichannel-de-clientes.md`.
+
+O modelo separa três entidades:
+
+1. **Cliente:** cadastro interno escopado por negócio, com `customer_id`, nome, e-mail e telefone.
+2. **Identidade externa:** relação entre o cliente e `business_id + channel + channel_account_id + external_user_id`.
+3. **Conversa:** estado e histórico da interação, com `conversation_id` além da identidade externa.
+
+Essa separação permite que Telegram, Instagram, WhatsApp e chat web usem o mesmo motor sem presumir que IDs externos sejam equivalentes. Também evita que uma coincidência de nome, e-mail ou telefone una automaticamente duas pessoas. Qualquer vinculação entre canais deverá depender de verificação ou ação administrativa explícita.
+
+O primeiro cadastro no Telegram deverá coletar nome, e-mail e telefone, mas só será implementado depois que o roteamento de `channel_account_id` estiver ligado ao handler. Assim, não haverá um `customers.telegram_chat_id` específico como novo contrato. A migração será aditiva: criar identidades, fazer backfill explicitamente escopado, validar duplicidades e somente depois adaptar sessões e agendamentos.
+
+**Estado da decisão:** aprovada para implementação incremental; nenhum código de cadastro omnichannel foi conectado e nenhuma migração foi aplicada.
+
+**Próxima validação:** executar preflight e migrações em um Supabase de desenvolvimento, sem tocar o ambiente atual, e transformar este desenho em contratos/testes antes de implementar o cadastro no Telegram.

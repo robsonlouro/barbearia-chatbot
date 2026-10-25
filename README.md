@@ -30,7 +30,7 @@ Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes auto
 
 O estado de handoff é salvo junto à sessão no Supabase ou no armazenamento local. Enquanto estiver ativo, as mensagens do cliente são encaminhadas aos atendentes configurados e não passam pela IA. Proteja os IDs administrativos como credenciais de acesso.
 
-Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. A integração direta via Service Account continua disponível como alternativa.
+Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. O script atual ainda não implementa idempotência; não habilite aprovações humanas nesse caminho até que a chave seja persistida atomicamente e testada contra repetições. A integração direta via Service Account continua disponível como alternativa.
 
 ## Supabase
 
