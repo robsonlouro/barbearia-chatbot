@@ -108,6 +108,39 @@ test('stores a scoped pending approval and notifies approvers', async () => {
   });
 });
 
+test('saves the customer state before notifying staff', async () => {
+  const h = await setup();
+  let persistedBeforeNotification = false;
+  const result = await h.service.request({
+    identity: h.identity,
+    capability: 'appointment.confirm',
+    payload: { serviceId: 'corte', start: '2026-10-26T09:00:00.000-03:00' },
+    summary: 'Robson — Corte masculino às 9h',
+    onPending: async ({ approvalId }) => {
+      persistedBeforeNotification = h.records.get(approvalId)?.status === 'pending' && h.notifications.length === 0;
+    },
+  });
+
+  assert.equal(result.status, 'pending');
+  assert.equal(persistedBeforeNotification, true);
+  assert.equal(h.notifications.length, 1);
+});
+
+test('does not notify staff when the requesting conversation state cannot be saved', async () => {
+  const h = await setup();
+  const result = await h.service.request({
+    identity: h.identity,
+    capability: 'appointment.confirm',
+    payload: { serviceId: 'corte', start: '2026-10-26T09:00:00.000-03:00' },
+    summary: 'Robson — Corte masculino às 9h',
+    onPending: async () => { throw new Error('session store unavailable'); },
+  });
+
+  assert.equal(result.status, 'notification_failed');
+  assert.equal(h.records.get('approval-1').status, 'notification_failed');
+  assert.equal(h.notifications.length, 0);
+});
+
 test('rejects capabilities without a configured human approval policy', async () => {
   const config = await readConfig();
   const runtime = createBusinessRuntime(config);
