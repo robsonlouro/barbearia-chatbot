@@ -150,7 +150,7 @@ Foi criado `src/business-registry.js` com `createBusinessRegistry({ runtimes, ro
 
 `src/db.js` e `src/calendar.js` passam o negócio ao persistir agendamentos. `src/supabase-session-store.js` encapsula as consultas com identidade obrigatoriamente escopada; testes usam um Supabase simulado para provar que leitura, gravação e exclusão não cruzam negócios. `supabase/schema.sql` foi atualizado; a migração preparada em `supabase/migrations/202610240001_business_scope.sql` escopa sessões, clientes e agendamentos e restringe colisões de horário ao mesmo negócio.
 
-**Não executar a migração agora.** Ela atribui todos os registros legados a `barbearia-classica`; antes de aplicar, confirmar que essa hipótese corresponde aos dados do ambiente. A migração deve ocorrer antes do deploy do código que consulta/grava `business_id`. Nenhuma migração foi aplicada ou testada contra um banco.
+**Não executar a migração agora.** As consultas somente leitura estão em `supabase/checks/business-scope-preflight.sql` e `supabase/checks/business-scope-postflight.sql`. A migração atribui todos os registros legados a `barbearia-classica`; antes de aplicar, confirmar que essa hipótese corresponde aos dados do ambiente. A migração deve ocorrer antes do deploy do código que consulta/grava `business_id`. Nenhuma migração foi aplicada ou testada contra um banco.
 
 O registry de conta de canal ainda não está ligado ao handler. O bot continua usando o runtime padrão. Só habilite despacho multi-negócio depois de testar migração, sessão e identidade em conjunto, e de obter os IDs reais das contas Telegram/Instagram.
 
