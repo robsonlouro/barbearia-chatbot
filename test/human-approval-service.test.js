@@ -43,6 +43,15 @@ async function setup({ notifyResult = 1, execute } = {}) {
       const current = records.get(id);
       records.set(id, { ...current, status: 'notification_failed', ...structuredClone(info) });
     },
+    async cancelPending(id, identity) {
+      const current = records.get(id);
+      if (!current || current.status !== 'pending' ||
+          current.businessId !== identity.businessId ||
+          current.channel !== identity.channel ||
+          current.externalId !== identity.externalId) return false;
+      records.set(id, { ...current, status: 'cancelled', reviewedBy: 'customer' });
+      return true;
+    },
   };
   const notifications = [];
   const calls = [];
@@ -268,4 +277,32 @@ test('does not execute an approval after its policy is removed', async () => {
   assert.equal(result.status, 'stale');
   assert.equal(h.records.get('approval-1').status, 'stale');
   assert.equal(executed, false);
+});
+
+test('only the requesting customer can cancel a pending approval', async () => {
+  const h = await setup();
+  await requestApproval(h);
+  const otherIdentity = businessIdentity('barbearia-classica', 'telegram', 'someone-else');
+
+  assert.deepEqual(await h.service.cancel({ approvalId: 'approval-1', identity: otherIdentity }), { status: 'not_found' });
+  assert.deepEqual(await h.service.cancel({ approvalId: 'approval-1', identity: h.identity }), {
+    status: 'cancelled',
+    approvalId: 'approval-1',
+  });
+  assert.equal(h.records.get('approval-1').status, 'cancelled');
+  assert.equal((await h.service.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  })).status, 'not_pending');
+});
+
+test('cannot cancel an approval after an approver has claimed it', async () => {
+  const h = await setup();
+  await requestApproval(h);
+  await h.repository.claimPending('approval-1', 'admin-1');
+
+  assert.deepEqual(await h.service.cancel({ approvalId: 'approval-1', identity: h.identity }), {
+    status: 'cannot_cancel',
+  });
 });
