@@ -179,3 +179,10 @@ Testes adicionados em `test/business-registry-loader.test.js` cobrem resolução
 
 
 **Validação concluída da fatia do loader:** o workflow para `de51cebadbbf607257daaef3606cc5ded2789a97` passou em `node --check src/index.js` e nos 50 testes (50 aprovados, 0 falhos). O run anterior falhou em um caso de conflito de versões; foi corrigida a ordem para validar todos os pins antes de ler os arquivos. O novo commit de documentação pode disparar outro workflow; consultar o status mais recente antes de declarar a cabeça da PR aprovada.
+
+
+### Atualização — guarda de confirmação de agendamento
+
+`src/confirmation.js` agora expõe `isSafeAppointmentConfirmation`: requer confirmação explícita, `pendingStart` já existente no início do turno e nenhuma seleção de horário neste mesmo turno. `src/ai.js` marca quando `selecionar_horario` foi chamado e recusa `confirmar_agendamento` até que o cliente veja o resumo e confirme em uma mensagem posterior. A disponibilidade continua sendo revalidada antes da gravação.
+
+Testes em `test/ai-confirmation.test.js` cobrem ausência de proposta, tentativa de confirmação no turno da seleção e confirmação que não é texto. Consultar CI para o commit mais recente. Essa alteração não ativa o registry, não muda handlers de canal e não aplica migração.
