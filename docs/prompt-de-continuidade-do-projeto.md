@@ -242,3 +242,10 @@ Testes usam Supabase simulado. Workflow passou no commit `ed464a523d116dc6709be3
 O serviço de aprovação expõe `cancel({approvalId,identity})`: só o contato que originou a solicitação, no mesmo negócio/canal, pode cancelar, e apenas enquanto está `pending`. A reivindicação do atendente e o cancelamento são updates condicionais concorrentes; se já está `processing`, retorna `cannot_cancel`. O estado SQL `cancelled` está no schema e na migração ainda não aplicada. Testes cobrem proprietário errado e corrida com claim.
 
 CI passou no commit `1a1fe37858e8c082bddfd2be99f1ce43aa0cb3e7`: syntax check aprovado, 84 testes aprovados, 0 falhas. O comando de canal ainda não está ligado; nenhuma migration aplicada nem SQL executado.
+
+
+### Atualização — segurança após falha ao persistir conclusão da aprovação
+
+src/human-approval-service.js não deve devolver a aprovação para pending quando a capacidade externa já retornou sucesso, mas repository.complete falhou. Agora retorna completion_failed e conserva processing, impedindo retry automático que poderia duplicar a ação. Falha do executor ainda pode liberar retry. Foi adicionado teste em test/human-approval-service.test.js.
+
+**Limite e próxima decisão:** completion_failed exige reconciliação operacional manual; o adaptador atual de calendário não honra idempotencyKey e o fluxo Telegram ainda não usa o serviço de aprovação. Não conectar aprovação ao agendamento até definir reconciliação e idempotência ponta a ponta. Executar/verificar CI da cabeça atual antes de relatar validação. As migrações Supabase permanecem preparadas e não aplicadas; PR #1 continua draft e não mesclado.
