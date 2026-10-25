@@ -23,4 +23,6 @@ export const config = {
   closingTime: process.env.CLOSING_TIME || BUSINESS.schedule.closingTime,
   slotInterval: Number(process.env.SLOT_INTERVAL_MINUTES || BUSINESS.schedule.slotIntervalMinutes),
   handoffAdminIds: (process.env.TELEGRAM_HANDOFF_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
+  telegramApprovalAdminIds: (process.env.TELEGRAM_APPROVAL_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
+  appsScriptIdempotencyEnabled: process.env.GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED === 'true',
 };
