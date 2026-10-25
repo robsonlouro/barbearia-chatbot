@@ -235,3 +235,10 @@ Isso ainda é contrato com repositório falso em memória. Não ligar na IA/Tele
 `src/supabase-approval-repository.js` implementa o port com escopo de negócio e `claimPending` atômico via update condicional por negócio, approval ID e status pending. Complete/release/failNotification também exigem o estado anterior esperado. A tabela `business_action_approvals` está em `supabase/schema.sql` e na migração preparada `supabase/migrations/202610240002_action_approvals.sql`; RLS ligado e acesso esperado só pelo backend service_role. A aprovação revalida a política/configuração e marca stale sem executar se a configuração mudou.
 
 Testes usam Supabase simulado. Workflow passou no commit `ed464a523d116dc6709be3e7b4fced4be1fa07c6`: sintaxe aprovada e 81 testes passaram. Não conectar comandos ou IA ainda, não aplicar esta migração nem a migração anterior de business scope; rever ordem e testar SQL/RLS em desenvolvimento antes de deploy.
+
+
+### Atualização — cancelamento pelo solicitante
+
+O serviço de aprovação expõe `cancel({approvalId,identity})`: só o contato que originou a solicitação, no mesmo negócio/canal, pode cancelar, e apenas enquanto está `pending`. A reivindicação do atendente e o cancelamento são updates condicionais concorrentes; se já está `processing`, retorna `cannot_cancel`. O estado SQL `cancelled` está no schema e na migração ainda não aplicada. Testes cobrem proprietário errado e corrida com claim.
+
+CI passou no commit `1a1fe37858e8c082bddfd2be99f1ce43aa0cb3e7`: syntax check aprovado, 84 testes aprovados, 0 falhas. O comando de canal ainda não está ligado; nenhuma migration aplicada nem SQL executado.
