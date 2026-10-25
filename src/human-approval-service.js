@@ -145,6 +145,11 @@ export function createHumanApprovalService({
         idempotencyKey: approvalId,
         businessId: record.businessId,
         configVersion: record.configVersion,
+        identity: Object.freeze({
+          businessId: record.businessId,
+          channel: record.channel,
+          externalId: record.externalId,
+        }),
       });
       if (result === undefined || result === null) throw new Error('O executor não retornou um resultado válido.');
     } catch (error) {
