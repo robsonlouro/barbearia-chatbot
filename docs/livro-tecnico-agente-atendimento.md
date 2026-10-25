@@ -608,3 +608,19 @@ O estado terminal `cancelled` foi adicionado à restrição SQL do schema e à m
 **Validação:** workflow passou no commit `1a1fe37858e8c082bddfd2be99f1ce43aa0cb3e7`: sintaxe de `src/index.js` aprovada e 84 testes aprovados, nenhum falho. Nenhuma migração ou banco real foi usado.
 
 **Limite:** o método de cancelamento ainda não está ligado a um comando de canal, e decisões do atendente não estão expostas no Telegram. A tabela e as migrações continuam preparadas, não aplicadas.
+
+
+### 11.25 Falha ao registrar uma ação já executada
+
+A revisão do serviço de aprovação revelou que um único bloco try/catch abrangia tanto a execução no sistema externo quanto a gravação do resultado no banco. Se o calendário aceitasse a reserva e a gravação de status=approved falhasse, o catch devolveria a solicitação para pending. Uma segunda tentativa poderia então criar outra reserva. A chave idempotente era passada ao executor, mas o adaptador de calendário atual ainda não a usa; portanto, não se pode presumir que a repetição seja segura.
+
+O serviço foi separado em duas fronteiras:
+
+1. Se o executor falha antes de retornar sucesso, a solicitação pode voltar a pending para tentativa posterior.
+2. Se o executor retorna sucesso, mas repository.complete falha, o serviço devolve completion_failed e deixa o registro em processing. Isso bloqueia outra execução automática. A solicitação precisa ser reconciliada por uma pessoa operadora consultando o sistema externo e o banco.
+
+O teste novo em test/human-approval-service.test.js simula falha ao salvar após a chamada bem-sucedida e comprova que uma segunda aprovação não executa a capacidade novamente.
+
+**Trade-off:** deixar em processing sacrifica recuperação automática para impedir duplicidade quando o resultado externo é incerto. Um próximo desenho pode adicionar estado explícito de reconciliação, ferramenta operacional e idempotência efetiva nos adaptadores. Não é seguro conectar esta aprovação ao agendamento Telegram enquanto Google Calendar/Apps Script e os respectivos registros não honrarem uma chave de idempotência de ponta a ponta.
+
+**Validação desta atualização:** teste adicionado; ainda aguardando execução da CI na cabeça atual. Nenhuma migração foi aplicada e o PR segue sem merge.
