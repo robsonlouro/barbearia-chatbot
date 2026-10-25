@@ -543,3 +543,6 @@ O total é somado em unidades mínimas da moeda (por exemplo, centavos para BRL)
 O runtime agora expõe `products`, `findProduct` e `findProductById`, seguindo o padrão já usado para serviços. Isso mantém busca e catálogo isolados por runtime. Os testes cobrem total confiável, entrada malformada, imutabilidade e tentativa de usar produto da pizzaria no runtime da barbearia.
 
 **Limite deliberado:** `workflow.goal=order` continua desabilitado e `order.prepare` ainda não está exposto às ferramentas da IA. Antes disso, precisamos definir confirmação vinculada ao resumo, entrega/retirada, campos necessários, persistência e um adaptador de pedidos. Esse recorte constrói e testa a regra de domínio sem sugerir que já existe um fluxo de venda completo.
+
+
+**Validação desta etapa:** o workflow passou no commit `2f807704410a20d21fec5a6b56c759fc61c4c644`: `node --check src/index.js` aprovado e 59 testes aprovados, nenhum falho. A primeira execução encontrou duas falhas nos testes adicionados; ambas foram corrigidas antes desta execução aprovada.
