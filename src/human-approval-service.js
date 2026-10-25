@@ -138,21 +138,15 @@ export function createHumanApprovalService({
       return { status: 'rejected' };
     }
 
+    let result;
     try {
-      const result = await executors[record.capability](structuredClone(record.payload), {
+      result = await executors[record.capability](structuredClone(record.payload), {
         approvalId,
         idempotencyKey: approvalId,
         businessId: record.businessId,
         configVersion: record.configVersion,
       });
       if (result === undefined || result === null) throw new Error('O executor não retornou um resultado válido.');
-      await repository.complete(approvalId, {
-        status: 'approved',
-        reviewedBy: approverId,
-        reviewedAt: isoNow(now),
-        result,
-      });
-      return { status: 'approved', approvalId, result };
     } catch (error) {
       await repository.release(approvalId, {
         failedAt: isoNow(now),
@@ -160,6 +154,20 @@ export function createHumanApprovalService({
       });
       return { status: 'execution_failed', approvalId };
     }
+
+    // Não liberar para retry se a ação externa pode ter sido concluída e apenas o
+    // registro do resultado falhou. O estado "processing" exige reconciliação manual.
+    try {
+      await repository.complete(approvalId, {
+        status: 'approved',
+        reviewedBy: approverId,
+        reviewedAt: isoNow(now),
+        result,
+      });
+    } catch {
+      return { status: 'completion_failed', approvalId };
+    }
+    return { status: 'approved', approvalId, result };
   }
 
   return Object.freeze({ request, cancel, review });
