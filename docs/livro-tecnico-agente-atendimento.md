@@ -520,3 +520,12 @@ Uma instrução no prompt não é uma barreira de segurança. O modelo pode cham
 A diferença é entre **intenção textual** e **estado verificável**. “Sim” pode ser a resposta a várias coisas; o sistema só permite o efeito externo quando há uma proposta pendente anterior associada à sessão. `test/ai-confirmation.test.js` verifica confirmação sem proposta, seleção e confirmação no mesmo turno e entradas que não são texto.
 
 **Validação:** o CI deve ser consultado para a cabeça final da PR; a implementação não altera o roteamento de canais nem a migração do banco.
+
+
+### 11.18 Validar apenas fluxos que o motor consegue executar
+
+O campo `workflow.goal` precisa refletir uma capacidade real do sistema. O validador anterior aceitava `order` como objetivo, mas a lista de capacidades executáveis só continha ações de disponibilidade/agendamento e handoff. Isso criava uma configuração contraditória: o arquivo parecia representar uma pizzaria, mas falhava por capacidades ausentes ou desconhecidas.
+
+A validação agora aceita somente `appointment` e `general`. Para `order`, retorna um erro explícito dizendo que as capacidades de pedido ainda não estão implementadas. Isso mantém a configuração honesta enquanto não existir o conjunto de capacidades e executor de pedidos. Também não permite definir `requireCustomerConfirmation=false` em um fluxo de agendamento: a regra efetiva do executor exige confirmação do cliente, então aceitar um valor divergente seria uma promessa sem efeito.
+
+Os testes de `business-config` verificam a rejeição do fluxo de pedidos ainda indisponível e da tentativa de desativar confirmação. **Trade-off:** limitar cedo evita configurações inválidas, mas a pizzaria só poderá ser cadastrada depois de implementarmos e testarmos o fluxo de pedidos de ponta a ponta.
