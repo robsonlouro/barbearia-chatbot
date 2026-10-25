@@ -472,6 +472,8 @@ businessIdentity('barbearia-classica', 'telegram', '123456');
 
 Os agendamentos também passam o ID do runtime a `src/db.js`. `supabase/schema.sql` representa o esquema completo atualizado, e `supabase/migrations/202610240001_business_scope.sql` prepara a migração aditiva para instalações existentes: atribui os registros antigos a `barbearia-classica`, altera a chave primária de sessões para três campos, escopa clientes e agendamentos e muda a restrição de sobreposição para considerar o negócio.
 
+As consultas somente leitura `supabase/checks/business-scope-preflight.sql` e `supabase/checks/business-scope-postflight.sql` ajudam a inspecionar o estado antes e depois, sem aplicar alterações. A consulta prévia lista volumes e metadados de negócio presentes no estado da sessão; ela não consegue provar a propriedade de dados sem escopo.
+
 **Pré-condição crítica:** antes de aplicar essa migração em qualquer ambiente, confirmar que todos os registros existentes realmente pertencem a `barbearia-classica`. A atribuição é intencionalmente explícita porque era o único negócio no modelo legado; não serve como inferência segura para uma instalação que já tenha dados de outras empresas. A migração não foi aplicada. Quando for autorizada, ela deve preceder o deploy do código que consulta ou grava `business_id`.
 
 A inclusão de negócio na sessão é um passo de isolamento, mas ainda não ativa múltiplos negócios no servidor. O Telegram continua ligado ao runtime padrão; o registro de rotas ainda não é consultado pelos handlers. Instagram e web também ainda não recebem envelopes normalizados.
