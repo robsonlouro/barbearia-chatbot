@@ -53,6 +53,7 @@ test('routes Telegram and Instagram accounts to separate business identities', (
   const instagramContext = resolveInboundContext(instagram, registry);
 
   assert.equal(telegramContext.businessRuntime, barber);
+  assert.equal(Object.isFrozen(telegramContext.identity), true);
   assert.deepEqual(telegramContext.identity, {
     businessId: 'barbearia-classica',
     channel: 'telegram',
