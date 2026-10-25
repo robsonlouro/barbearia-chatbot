@@ -154,6 +154,6 @@ Foi criado `src/business-registry.js` com `createBusinessRegistry({ runtimes, ro
 
 O registry de conta de canal ainda não está ligado ao handler. O bot continua usando o runtime padrão. Só habilite despacho multi-negócio depois de testar migração, sessão e identidade em conjunto, e de obter os IDs reais das contas Telegram/Instagram.
 
-**Validação local:** passaram 26 testes focados de identidade, registry, sessão Supabase simulada, confirmação e handoff; `node --check` passou para os módulos alterados. Consulte os checks da cabeça atual antes de declarar aprovação. A CI completa e qualquer ambiente Supabase permanecem fora da validação local.
+**Validação local:** passaram 26 testes focados de identidade, registry, sessão Supabase simulada, confirmação e handoff; `node --check` passou para os módulos alterados. Consulte os checks da cabeça atual antes de declarar aprovação. Os dois checks do GitHub Actions passaram no commit `d0650d8` (41 testes, nenhum falho). A migração não foi executada contra um banco.
 
 **Próximo passo:** conferir CI e revisar o plano da migração com atenção ao backfill dos registros existentes; criar testes de persistência multi-negócio com backend simulado. Não aplicar a migração nem ligar o registry até essas validações estarem concluídas.
