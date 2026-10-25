@@ -625,3 +625,20 @@ Os testes em test/human-approval-service.test.js cobrem falha ao salvar após su
 **Trade-off:** deixar em processing sacrifica recuperação automática para impedir duplicidade quando o resultado externo é incerto. O adaptador Google Calendar ainda cria eventos sem ID idempotente; o Apps Script não tem contrato de idempotência; e o registro local no Supabase usa insert. Antes de ligar a aprovação ao Telegram, precisamos tornar as gravações externas e locais idempotentes, ou definir reconciliação operacional explícita. Falhas de executor só podem liberar retry quando forem classificadas como sem efeito externo.
 
 **Validação:** CI passou no commit `796819eafd0b33eff37c68dff17b998aed3a2b33`: verificação de sintaxe aprovada e 86 testes aprovados, nenhum falho. Nenhuma migração foi aplicada e o PR segue sem merge.
+
+
+### 11.26 Chaves idempotentes no calendário e no registro
+
+A chave de aprovação agora atravessa `booking-service.confirmBooking` até o adaptador de calendário. No caminho do Google Calendar, `src/google-calendar-idempotency.js` calcula um ID de evento determinístico a partir de negócio + chave. A primeira chamada insere o evento com esse ID e grava a chave nas propriedades privadas do evento. Se o Google responder conflito de ID numa repetição, o adaptador busca o evento existente e só o reutiliza quando negócio e chave conferem.
+
+Essa técnica transforma uma repetição da mesma operação em leitura do evento já criado. Ela também cobre o caso em que a inserção no Google funcionou, mas a gravação posterior no banco falhou. Erros de rede/timeout continuam ambíguos e não são reexecutados automaticamente pelo serviço de aprovação.
+
+A persistência foi separada em `src/supabase-appointment-repository.js`. Para ações com chave, usa `upsert` com conflito em `business_id + idempotency_key`; gravações antigas sem chave continuam usando `insert`. O schema foi atualizado e a migração `supabase/migrations/202610240003_appointment_idempotency.sql` cria a coluna e o índice único. **A migração está preparada, mas não foi aplicada**; quando o fluxo de aprovação for ligado, a aplicação precisa preceder esse deploy.
+
+O Apps Script é um endpoint externo e não há implementação dele no repositório. O adaptador envia a chave e exige que a resposta a repita. Isso valida o protocolo de resposta, mas não prova que o endpoint deduplica: antes de habilitar aprovações nesse caminho, o script externo precisa persistir a chave atomicamente e devolver a mesma reserva em chamadas repetidas. Essa integração permanece não certificada.
+
+`test/google-calendar-idempotency.test.js` cobre ID estável por negócio, recuperação após conflito, rejeição de evento incompatível e propagação de timeout. `test/supabase-appointment-repository.test.js` cobre upsert repetível, compatibilidade sem chave e rejeição de chave vazia. `test/booking-runtime.test.js` verifica que o serviço passa a chave ao adaptador.
+
+**Limite:** esta fatia prepara os adaptadores, mas ainda não conecta a aprovação ao fluxo guiado/IA do Telegram. É necessário testar a migração em banco de desenvolvimento, atualizar/verificar o Apps Script se ele for o adaptador selecionado, e então compor o executor de aprovação com `bookingService.confirmBooking({ idempotencyKey })`.
+
+**Validação:** CI passou no commit `cb021240cdeb68ee748c277f961858ed42cc08cb`: verificação de sintaxe aprovada e 94 testes aprovados, nenhum falho. Nenhuma migração foi aplicada; PR #1 segue draft.
