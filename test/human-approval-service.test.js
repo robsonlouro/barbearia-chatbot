@@ -66,6 +66,7 @@ async function setup({ notifyResult = 1, execute } = {}) {
   });
   return {
     service,
+    runtime,
     repository,
     records,
     notifications,
@@ -241,4 +242,30 @@ test('atomic pending claim prevents two approvers from executing concurrently', 
   assert.equal(h.calls.length, 1);
   finishExecution({ bookingId: 'booking-concurrent-safe' });
   assert.equal((await firstReview).status, 'approved');
+});
+
+test('does not execute an approval after its policy is removed', async () => {
+  const h = await setup();
+  await requestApproval(h);
+  const updatedConfig = await readConfig();
+  const updatedRuntime = createBusinessRuntime(updatedConfig);
+  let executed = false;
+  const updatedService = createHumanApprovalService({
+    runtime: updatedRuntime,
+    repository: h.repository,
+    authorizedApproverIds: ['admin-1'],
+    notifyApprovers: async () => 1,
+    executors: { 'appointment.confirm': async () => { executed = true; return { bookingId: 'should-not-exist' }; } },
+    idFactory: () => 'unused',
+  });
+
+  const result = await updatedService.review({
+    approvalId: 'approval-1',
+    approverId: 'admin-1',
+    decision: 'approve',
+  });
+
+  assert.equal(result.status, 'stale');
+  assert.equal(h.records.get('approval-1').status, 'stale');
+  assert.equal(executed, false);
 });
