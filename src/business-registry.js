@@ -40,15 +40,21 @@ export function createBusinessRegistry({ runtimes, routeConfig }) {
     }
     const channelAccountId = requireNonEmptyString(route.channelAccountId, 'route.channelAccountId');
     const businessId = requireNonEmptyString(route.businessId, 'route.businessId');
+    if (!Number.isInteger(route.businessVersion) || route.businessVersion < 1) {
+      throw new Error('route.businessVersion deve ser um inteiro maior que zero.');
+    }
     const runtime = runtimeById.get(businessId);
     if (!runtime) throw new Error('A rota referencia um negócio sem runtime: ' + businessId);
+    if (runtime.configVersion !== route.businessVersion) {
+      throw new Error('Versão de configuração incompatível para o negócio: ' + businessId);
+    }
 
     const key = routeKey(channel, channelAccountId);
     if (runtimeByAccount.has(key)) {
       throw new Error('Rota duplicada para a conta ' + channel + '/' + channelAccountId);
     }
     runtimeByAccount.set(key, runtime);
-    return Object.freeze({ channel, channelAccountId, businessId });
+    return Object.freeze({ channel, channelAccountId, businessId, businessVersion: route.businessVersion });
   });
 
   const routes = Object.freeze(normalizedRoutes);
