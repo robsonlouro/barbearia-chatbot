@@ -68,6 +68,7 @@ create table if not exists public.appointments (
   end_at timestamptz not null,
   status text not null default 'confirmed' check (status in ('pending', 'confirmed', 'cancelled')),
   google_event_id text,
+  idempotency_key text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint appointments_valid_range check (end_at > start_at)
@@ -76,6 +77,9 @@ create table if not exists public.appointments (
 alter table public.appointments add column if not exists business_id text;
 update public.appointments set business_id = 'barbearia-classica' where business_id is null;
 alter table public.appointments alter column business_id set not null;
+alter table public.appointments add column if not exists idempotency_key text;
+create unique index if not exists appointments_business_idempotency_unique
+  on public.appointments (business_id, idempotency_key);
 
 create index if not exists appointments_start_idx on public.appointments (start_at);
 create index if not exists appointments_chat_idx on public.appointments (telegram_chat_id);
