@@ -1,7 +1,7 @@
 import { formatDate, formatTime } from './date.js';
 import { normalizeIdentity } from './identity.js';
 
-export function createAppointmentConfirmationService({ runtime, bookingService, humanApprovalService = null }) {
+export function createAppointmentConfirmationService({ runtime, bookingService, humanApprovalService = null, approvalAvailable = true }) {
   if (!runtime?.businessId) throw new Error('BusinessRuntime ausente.');
   if (typeof bookingService?.confirmBooking !== 'function') {
     throw new Error('Serviço de agendamento inválido: confirmBooking.');
@@ -27,7 +27,7 @@ export function createAppointmentConfirmationService({ runtime, bookingService, 
     }
 
     // Não faça fallback para agendamento direto quando a política pede aprovação.
-    if (!humanApprovalService) return { status: 'approval_unavailable' };
+    if (!humanApprovalService || !approvalAvailable) return { status: 'approval_unavailable' };
 
     const request = await humanApprovalService.request({
       identity,
