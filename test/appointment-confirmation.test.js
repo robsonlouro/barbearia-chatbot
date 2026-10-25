@@ -61,7 +61,7 @@ test('requests staff approval and never books directly when policy requires it',
   assert.equal(calls[0].capability, 'appointment.confirm');
   assert.equal(calls[0].payload.serviceId, 'corte');
   assert.equal(calls[0].payload.start, start(runtime).toISO());
-  assert.match(calls[0].summary, /Corte masculino/);
+  assert.match(calls[0].summary, /Robson — Corte masculino/);
 });
 
 test('fails closed when approval is required but approval infrastructure is unavailable', async () => {
