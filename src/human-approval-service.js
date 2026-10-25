@@ -100,7 +100,10 @@ export function createHumanApprovalService({
     // claimPending must atomically move pending -> processing to prevent concurrent approvals.
     const record = await repository.claimPending(approvalId, approverId);
     if (!record) return { status: 'not_pending' };
-    if (record.businessId !== runtime.businessId || record.configVersion !== runtime.configVersion) {
+    if (record.businessId !== runtime.businessId ||
+        record.configVersion !== runtime.configVersion ||
+        !runtime.capabilities.includes(record.capability) ||
+        !runtime.business.policies.staffApprovalCapabilities.includes(record.capability)) {
       await repository.complete(approvalId, {
         status: 'stale',
         reviewedBy: approverId,
