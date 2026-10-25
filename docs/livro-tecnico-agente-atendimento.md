@@ -624,4 +624,4 @@ Os testes em test/human-approval-service.test.js cobrem falha ao salvar após su
 
 **Trade-off:** deixar em processing sacrifica recuperação automática para impedir duplicidade quando o resultado externo é incerto. O adaptador Google Calendar ainda cria eventos sem ID idempotente; o Apps Script não tem contrato de idempotência; e o registro local no Supabase usa insert. Antes de ligar a aprovação ao Telegram, precisamos tornar as gravações externas e locais idempotentes, ou definir reconciliação operacional explícita. Falhas de executor só podem liberar retry quando forem classificadas como sem efeito externo.
 
-**Validação:** teste novo adicionado; aguardando CI da cabeça atual. Nenhuma migração foi aplicada e o PR segue sem merge.
+**Validação:** CI passou no commit `796819eafd0b33eff37c68dff17b998aed3a2b33`: verificação de sintaxe aprovada e 86 testes aprovados, nenhum falho. Nenhuma migração foi aplicada e o PR segue sem merge.
