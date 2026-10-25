@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isExplicitConfirmation } from './confirmation.js';
 import { createOrderDraftService } from './order-draft.js';
 
@@ -18,7 +19,7 @@ function sameLines(left, right) {
  * Orchestrates customer-confirmed orders without choosing a concrete commerce vendor.
  * The adapter must honor the supplied idempotency key.
  */
-export function createOrderWorkflow({ runtime, orderAdapter, idFactory, now = () => new Date() }) {
+export function createOrderWorkflow({ runtime, orderAdapter, idFactory = randomUUID, now = () => new Date() }) {
   if (typeof orderAdapter?.createOrder !== 'function') {
     throw new Error('Adaptador de pedidos inválido: createOrder.');
   }
