@@ -37,7 +37,7 @@ export function createAppointmentConfirmationService({ runtime, bookingService, 
         start: start.toISO(),
         customerName: customerName || 'Cliente',
       },
-      summary: `${service.name} — ${formatDate(start, runtime)} às ${formatTime(start)} — ${runtime.formatCurrency(service.price)}`,
+      summary: `${customerName || 'Cliente'} — ${service.name} — ${formatDate(start, runtime)} às ${formatTime(start)} — ${runtime.formatCurrency(service.price)}`,
     });
     return request;
   }
