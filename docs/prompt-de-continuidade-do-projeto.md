@@ -228,3 +228,10 @@ Ainda não ligar ao handler nem a um provedor real: o storage sobre sessão JSON
 `src/human-approval-service.js` define pedido/aprovação/rejeição para capacidades marcadas por `staffApprovalCapabilities`. Exige identidade escopada, capacidade habilitada, aprovador autorizado e `repository.claimPending` atômico; a decisão positiva chama executor injetado com approval ID como chave de idempotência. Recusa não executa. Testes em `test/human-approval-service.test.js` cobrem autorização, política, retries e corrida entre dois aprovadores.
 
 Isso ainda é contrato com repositório falso em memória. Não ligar na IA/Telegram: faltam repositório durável com claim atômico, comandos/notificações reais, testes de integração e revisão da migration Supabase. A configuração ativa não exige aprovação humana. CI passou no commit `e3a98ecccc5f9329400b57fd5db6a003fc360884`: sintaxe aprovada e 76 testes passaram.
+
+
+### Atualização — repositório de aprovações Supabase
+
+`src/supabase-approval-repository.js` implementa o port com escopo de negócio e `claimPending` atômico via update condicional por negócio, approval ID e status pending. Complete/release/failNotification também exigem o estado anterior esperado. A tabela `business_action_approvals` está em `supabase/schema.sql` e na migração preparada `supabase/migrations/202610240002_action_approvals.sql`; RLS ligado e acesso esperado só pelo backend service_role. A aprovação revalida a política/configuração e marca stale sem executar se a configuração mudou.
+
+Testes usam Supabase simulado. Workflow passou no commit `ed464a523d116dc6709be3e7b4fced4be1fa07c6`: sintaxe aprovada e 81 testes passaram. Não conectar comandos ou IA ainda, não aplicar esta migração nem a migração anterior de business scope; rever ordem e testar SQL/RLS em desenvolvimento antes de deploy.
