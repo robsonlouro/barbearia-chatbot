@@ -50,3 +50,14 @@ Use `BUSINESS_CONFIG_PATH` para selecionar outro arquivo de negócio. Nesta etap
 - Assistente e ferramentas seguras da OpenAI: `src/ai.js`
 
 Para produção, trocar a sessão JSON por PostgreSQL/Redis, usar webhook HTTPS, idempotência e uma segunda checagem de disponibilidade imediatamente antes de inserir o evento.
+
+
+## Aprovação humana de agendamentos
+
+A aprovação é opcional e fica desligada na configuração atual. Para exigir revisão da equipe, a configuração do negócio deve incluir `appointment.confirm` em `policies.staffApprovalCapabilities`. Quando ativa, tanto o botão do fluxo guiado quanto a confirmação pela IA criam uma solicitação pendente; nenhum deles grava diretamente o agendamento.
+
+Configure `TELEGRAM_APPROVAL_ADMIN_IDS` com IDs numéricos dos aprovadores, separados por vírgula. Eles recebem o resumo e usam `/aprovar APPROVAL_ID` ou `/rejeitar APPROVAL_ID`. O cliente pode usar `/cancelar` enquanto a solicitação ainda não foi reivindicada.
+
+O serviço exige Supabase e a tabela `business_action_approvals`. Antes de ativar essa política em um ambiente, revise e aplique na ordem apropriada as migrações pendentes de escopo do negócio, aprovações humanas e idempotência do agendamento. Elas estão preparadas em `supabase/migrations/`; nenhuma é aplicada automaticamente.
+
+Com Google Calendar, IDs determinísticos de eventos e upsert por chave evitam duplicidade em repetições. Se `GOOGLE_APPS_SCRIPT_URL` estiver configurado, não habilite a política até atualizar e testar o endpoint para armazenar a chave idempotente atomicamente e devolver a mesma reserva numa repetição. Só então configure `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED=true`. O bot também exige que a resposta do script devolva a chave recebida; esse eco não substitui o teste de deduplicação do endpoint.
