@@ -356,21 +356,22 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
       serviceId: session.serviceId,
       start,
       customerName: session.customerName || ctx.from.first_name,
+      onPending: ({ approvalId }) => saveSession(identity, {
+        ...session,
+        step: 'awaiting_staff',
+        pendingApprovalId: approvalId,
+      }),
     });
     if (outcome.status === 'approval_unavailable') {
       await ctx.answerCallbackQuery({ text: 'Aprovação não disponível.' });
       return ctx.reply('Este negócio exige aprovação da equipe, mas o recurso não está configurado. O agendamento não foi criado.');
     }
     if (outcome.status === 'notification_failed') {
+      await saveSession(identity, { ...session, step: 'confirm', pendingApprovalId: null });
       await ctx.answerCallbackQuery({ text: 'Não consegui avisar a equipe.' });
       return ctx.reply('Não consegui avisar a equipe. O agendamento não foi criado; tente novamente mais tarde.');
     }
     if (outcome.status === 'pending') {
-      await saveSession(identity, {
-        ...session,
-        step: 'awaiting_staff',
-        pendingApprovalId: outcome.approvalId,
-      });
       const currentApproval = await approvalRepository.get(outcome.approvalId);
       if (currentApproval?.status !== 'pending') {
         await clearSession(identity);
