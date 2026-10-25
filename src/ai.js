@@ -1,4 +1,4 @@
-import { isExplicitConfirmation } from './confirmation.js';
+import { isSafeAppointmentConfirmation } from './confirmation.js';
 import OpenAI from 'openai';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
@@ -63,7 +63,7 @@ function createTools(runtime) {
 
 function normalizeName(name) { return name || 'Cliente'; }
 
-async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService }) {
+async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, selectionPreparedThisTurn = false }) {
   const capability = toolCapabilityByName[name];
   if (!capability || !runtime.capabilities.includes(capability)) {
     return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };
@@ -92,7 +92,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
   }
 
   if (name === 'confirmar_agendamento') {
-    if (!isExplicitConfirmation(userText)) return { ok: false, message: 'A confirmação precisa ser explícita. Mostre o resumo e pergunte se o cliente confirma.' };
+    if (!isSafeAppointmentConfirmation({ text: userText, pendingStart: session?.pendingStart, selectionPreparedThisTurn })) return { ok: false, message: 'Não confirme: mostre o resumo do horário preparado e aguarde a confirmação explícita do cliente em uma mensagem posterior.' };
     const service = runtime.findServiceById(session.serviceId);
     const start = DateTime.fromISO(session.pendingStart || '', { zone: runtime.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Não há um horário pendente para confirmar.' };
@@ -143,6 +143,7 @@ export async function answerWithAI({ identity, text, customerName, session, busi
     { role: 'user', content: text },
   ];
 
+  let selectionPreparedThisTurn = false;
   for (let round = 0; round < 4; round += 1) {
     const response = await client.chat.completions.create({
       model: config.openaiModel,
@@ -159,10 +160,13 @@ export async function answerWithAI({ identity, text, customerName, session, busi
       await saveSession(identity, { ...(await getSession(identity)), businessId: runtime.businessId, configVersion: runtime.configVersion, history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
       return reply;
     }
+    if (message.tool_calls.some((call) => call.function.name === 'selecionar_horario')) {
+      selectionPreparedThisTurn = true;
+    }
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService });
+      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, selectionPreparedThisTurn });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
