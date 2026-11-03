@@ -295,3 +295,15 @@ A migração `202610240001_business_scope.sql` agora cria as colunas de canal, p
 Foi criado o projeto separado `barbearia-chatbot-dev` no Supabase Free, referência `uzfxmkpdjydpnwwtqhqp`, região `eu-west-1` (West EU/Ireland). O projeto atual do bot não foi alterado.
 
 O preflight executado no novo projeto confirmou que ele estava vazio (`public.conversation_sessions` ainda não existia). Nenhuma migração foi aplicada. A tentativa de carregar o schema legado pelo SQL Editor falhou antes de alterar o banco devido a conteúdo acumulado/erro de sintaxe no editor; esse caminho deve ser retomado com uma consulta limpa e validada. O estado do projeto continua sem migrações e sem tabelas do domínio.
+
+### Atualização de estado — schema legado e migrações aplicadas no desenvolvimento
+
+Em 25/10/2026, no projeto Supabase separado `barbearia-chatbot-dev` (`uzfxmkpdjydpnwwtqhqp`, região `eu-west-1`), o schema legado mínimo foi criado com sucesso. O preflight executado antes das migrações confirmou banco sem dados operacionais: sessões, clientes e agendamentos estavam vazios.
+
+As três migrações foram executadas em uma consulta limpa e retornaram `Success. No rows returned`:
+
+1. `202610240001_business_scope.sql`: adicionou escopo `business_id`, `channel` e `channel_user_id`, recriou a chave das sessões, escopou clientes e atualizou a constraint de não sobreposição dos agendamentos.
+2. `202610240002_action_approvals.sql`: criou `business_action_approvals`, índice de pendências e habilitou RLS.
+3. `202610240003_appointment_idempotency.sql`: criou `appointments.idempotency_key` e o índice único por negócio/chave.
+
+O ambiente atual do bot não foi tocado. O postflight estrutural ainda não foi observado porque a sessão autenticada do Supabase expirou e o navegador retornou `OAuth state has expired`. Não declarar o postflight como concluído sem reabrir o projeto e executar a consulta de verificação. Próximo passo: autenticar novamente, executar somente o postflight e registrar o resultado.

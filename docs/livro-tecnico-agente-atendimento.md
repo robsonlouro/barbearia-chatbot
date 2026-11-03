@@ -693,3 +693,11 @@ Essa correção foi revisada estaticamente, mas ainda não foi executada contra 
 Foi criado o projeto separado `barbearia-chatbot-dev` no Supabase Free, referência `uzfxmkpdjydpnwwtqhqp`, na região `eu-west-1` (West EU/Ireland). O projeto de produção não foi alterado.
 
 O preflight foi executado e confirmou que o projeto novo estava vazio: `public.conversation_sessions` ainda não existia. Nenhuma migração foi aplicada. A carga do schema legado pelo SQL Editor foi interrompida antes de qualquer alteração persistida porque o editor acumulou conteúdo em consultas temporárias e uma execução ficou com erro de sintaxe. A retomada deve usar uma consulta limpa, conferir o texto exibido e só então executar o schema legado, o preflight e as migrações em ordem.
+
+### 11.31 Schema legado e migrações aplicadas no desenvolvimento
+
+Em 25/10/2026, foi criado o schema legado mínimo no projeto Supabase separado `barbearia-chatbot-dev` (`uzfxmkpdjydpnwwtqhqp`, região `eu-west-1`). O preflight anterior confirmou que sessões, clientes e agendamentos estavam vazios.
+
+As três migrações foram executadas em uma consulta limpa e retornaram `Success. No rows returned`: `202610240001_business_scope.sql` adicionou o escopo de negócio/canal e atualizou a exclusão de sobreposição; `202610240002_action_approvals.sql` criou a tabela de aprovações, índice de pendências e RLS; `202610240003_appointment_idempotency.sql` criou `appointments.idempotency_key` e seu índice único por negócio/chave.
+
+A execução ocorreu somente no projeto de desenvolvimento; o ambiente atual do bot não foi alterado. O postflight estrutural ainda não foi concluído/observado porque a sessão autenticada do Supabase expirou e o navegador retornou `OAuth state has expired`. O próximo passo é reabrir o projeto, executar a consulta de verificação de colunas, constraints, índices, RLS e contagens finais, e registrar o resultado sem reaplicar migrações.
