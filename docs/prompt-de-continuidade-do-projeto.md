@@ -388,3 +388,9 @@ A agenda do Google usada pelo Apps Script tinha sido excluída, e o script respo
 
 - Postflight no `barbearia-chatbot-dev`: **16/17 ok**. O banco tem `channel_account_id text not null` em `conversation_sessions` (inclusive na PK) e em `business_action_approvals`, fora de qualquer migração versionada. O código atual falharia ao gravar nesse banco. **Decisão pendente:** recriar o desenvolvimento a partir do schema legado e das migrações, ou versionar a coluna. Detalhes: livro, seção 11.39.
 - **A produção não usa Supabase:** sem `SUPABASE_URL` no Render, as sessões ficam em disco efêmero e não há registro de agendamentos fora da agenda do Google. Os agendamentos da agenda excluída não são recuperáveis. Corrige a afirmação anterior de que estariam em `appointments`.
+
+### Atualização de estado — confirmações reais (09/11/2026)
+
+O cliente respondeu "pode sim" em produção e precisou confirmar duas vezes. `src/confirmation.js` passou a aceitar respostas afirmativas comuns e a recusar qualquer mensagem com "?" (commit `d7fc921`, livro 11.40). **PR #5** (`fix/confirmation-phrases-main` → `main`), não mesclado, leva o módulo idêntico para produção; merge simulado com o PR #4 sem conflitos.
+
+**Pendências da pessoa usuária:** merge dos PRs #4 e #5; decisão sobre o banco de desenvolvimento (recriar ou versionar `channel_account_id`); decisão sobre "meus agendamentos" (agenda do Google via Apps Script, ou Supabase em produção).
