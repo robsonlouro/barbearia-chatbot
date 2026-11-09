@@ -406,3 +406,5 @@ Decisão aprovada: botões como forma principal de confirmar, lista como alterna
 Decisão aprovada: a agenda do Google é a fonte da verdade (opção A). Implementado na branch: etiqueta HMAC do cliente (`src/customer-tag.js`, `CUSTOMER_TAG_SECRET`) gravada como tag privada do evento, sem Chat ID na descrição; ação `listCustomerBookings` no Apps Script; capacidade `appointment.list`, ferramenta `consultar_meus_agendamentos` e comando `/meusagendamentos`; aviso de horário já marcado pelo próprio cliente. 144 testes aprovados localmente. Detalhes: livro, seção 11.42.
 
 **Pré-requisitos de deploy:** `CUSTOMER_TAG_SECRET` no Render antes do merge, sem alterar depois; nova versão do Apps Script publicada na implantação existente.
+
+**PR #7** (`feat/my-bookings-main` → `main`), não mesclado: "meus agendamentos" para produção. A etiqueta usa a mesma identidade da branch (`barbearia-classica` + `telegram` + chat id), então os eventos continuam encontrados após a migração. Teste de ponta a ponta com o `Code.gs` real via HTTP; 29 testes aprovados. **Antes do merge:** `CUSTOMER_TAG_SECRET` no Render e nova versão do Apps Script, mantendo `APP_SECRET` e `CALENDAR_ID`.
