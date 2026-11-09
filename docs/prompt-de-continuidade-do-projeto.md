@@ -354,3 +354,9 @@ Implementado nesta branch (detalhes no livro, seção 11.33):
 **CI:** o workflow do commit `983ddf6` terminou como falha sem criar nenhum job, também na nova tentativa; o arquivo de workflow não mudou. A causa provável está do lado do GitHub, como minutos do Actions esgotados no repositório privado ou instabilidade, mas não foi confirmada. A suíte foi então executada localmente no Node 20.20.2, a mesma versão do CI: `node --check src/index.js` aprovado e 124 testes aprovados, nenhum falho. No commit seguinte, `7da9368` (mesmo código, só documentação), a execução de push rodou normalmente: 124 testes aprovados, nenhum falho. A execução de pull_request do mesmo commit voltou a terminar sem jobs, então a falha é intermitente e do lado do GitHub. Verificar o Actions se o problema persistir.
 
 Os quatro riscos da revisão de 09/11 foram tratados. **Próximos passos sugeridos:** (1) postflight do Supabase de desenvolvimento, que exige login da pessoa usuária; (2) decidir o merge do PR #2 (hotfix do histórico em produção); (3) idempotência no Apps Script, se ele continuar sendo o adaptador de produção.
+
+### Atualização de estado — postflight preparado (09/11/2026)
+
+`supabase/checks/migrations-postflight.sql` concentra o postflight estrutural e de dados numa única consulta somente leitura (17 linhas, todas devem retornar `ok = true`). Validado localmente em PGlite (Postgres 17): schema legado com dados, mais as três migrações, deu 17/17 ok; sem a migração 0003, falham as verificações 4 e 11. **Pendente:** executar a consulta no projeto `barbearia-chatbot-dev` (`uzfxmkpdjydpnwwtqhqp`) e registrar o resultado. Detalhes: livro, seção 11.35.
+
+O merge do PR #2 foi tentado por um assistente e bloqueado pelo controle de permissões da sessão; ele fica a cargo da pessoa usuária.
