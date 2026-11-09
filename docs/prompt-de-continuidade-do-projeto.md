@@ -360,3 +360,12 @@ Os quatro riscos da revisão de 09/11 foram tratados. **Próximos passos sugerid
 `supabase/checks/migrations-postflight.sql` concentra o postflight estrutural e de dados numa única consulta somente leitura (17 linhas, todas devem retornar `ok = true`). Validado localmente em PGlite (Postgres 17): schema legado com dados, mais as três migrações, deu 17/17 ok; sem a migração 0003, falham as verificações 4 e 11. **Pendente:** executar a consulta no projeto `barbearia-chatbot-dev` (`uzfxmkpdjydpnwwtqhqp`) e registrar o resultado. Detalhes: livro, seção 11.35.
 
 O merge do PR #2 foi tentado por um assistente e bloqueado pelo controle de permissões da sessão; ele fica a cargo da pessoa usuária.
+
+### Atualização de estado — incidente do webhook e logs seguros (09/11/2026)
+
+Ao trocar o segredo do webhook no Render, `TELEGRAM_BOT_TOKEN` ficou inválido: `setWebhook` falhou com `401: Unauthorized` e o bot parou de responder. A pessoa usuária corrigiu o token, e o log das 15:53 confirma `Webhook registrado`. O erro completo do grammY gravou o `secret_token` em texto puro no log; esse segredo deve ser considerado exposto e trocado.
+
+- Branch de trabalho: `src/log-safety.js` (`safeError`) aplicado a todos os logs de erro de `src/index.js` (commit `1e79fa1`, livro 11.36). 128 testes aprovados localmente.
+- Produção: **PR #3** (`fix/safe-error-logs-main` → `main`), não mesclado. Um merge local simulado de PR #2 + PR #3 sobre a `main` não teve conflitos e passou nos 8 testes.
+
+**Pendências da pessoa usuária:** merge dos PRs #2 e #3; troca do segredo exposto, se ainda não foi feita; postflight no Supabase de desenvolvimento.
