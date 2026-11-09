@@ -20,6 +20,8 @@ npm start
 
 Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conversa natural, preencha `OPENAI_API_KEY`; o modelo padrão é `gpt-4o-mini`, econômico e suficiente para extração de serviço/data/horário e uso de ferramentas. O modelo pode ser trocado por `OPENAI_MODEL` sem alterar o código.
 
+Em modo webhook (`POLLING=false`, padrão no Render), `TELEGRAM_WEBHOOK_SECRET` é obrigatório: pelo menos 24 caracteres entre letras, números, `_` e `-`. Sem ele, ou com o valor de exemplo, o bot não inicia, porque comandos administrativos confiam no remetente informado pela atualização. Gere um valor com `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Atualizações repetidas pelo Telegram são ignoradas pelo `update_id` dentro do mesmo processo.
+
 ## Atendimento humano no Telegram
 
 Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes autorizados, separados por vírgula. Sem essa variável, o pedido de atendimento humano não será ativado. O atendente precisa iniciar uma conversa privada com o bot antes de receber notificações.

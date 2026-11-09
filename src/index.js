@@ -1,4 +1,4 @@
-import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
+import { Bot, InlineKeyboard } from 'grammy';
 import { createServer } from 'node:http';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
@@ -16,8 +16,11 @@ import { supabase } from './db.js';
 import { createSupabaseApprovalRepository } from './supabase-approval-repository.js';
 import { createHumanApprovalService } from './human-approval-service.js';
 import { createAppointmentConfirmationService } from './appointment-confirmation.js';
+import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler } from './webhook-security.js';
 
 const bot = new Bot(config.telegramToken);
+// Primeiro middleware: uma reentrega do Telegram não executa os handlers de novo.
+bot.use(ignoreRepeatedUpdates());
 const businessRuntime = defaultBusinessRuntime;
 const bookingService = createBookingService({
   runtime: businessRuntime,
@@ -460,18 +463,15 @@ if (process.env.POLLING === 'true') {
 } else {
   const port = Number(process.env.PORT || 3000);
   const webhookPath = '/telegram/webhook';
-  const handleUpdate = webhookCallback(bot, 'http');
+  // Falha fechada: sem segredo real, qualquer um poderia forjar atualizações.
+  const webhookSecret = validateWebhookSecret(process.env.TELEGRAM_WEBHOOK_SECRET);
+  const handleUpdate = createTelegramWebhookHandler(bot, { secret: webhookSecret });
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('Barbearia chatbot online');
     }
     if (req.method === 'POST' && req.url === webhookPath) {
-      const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-      const receivedSecret = req.headers['x-telegram-bot-api-secret-token'];
-      if (expectedSecret && receivedSecret !== expectedSecret) {
-        res.writeHead(401); return res.end('unauthorized');
-      }
       return handleUpdate(req, res);
     }
     res.writeHead(404); return res.end('not found');
@@ -481,7 +481,7 @@ if (process.env.POLLING === 'true') {
     const baseUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
     if (baseUrl) {
       try {
-        await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined });
+        await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: webhookSecret });
         console.log(`Webhook registrado em ${baseUrl}${webhookPath}`);
       } catch (error) { console.error('Falha ao registrar webhook:', error); }
     } else {
