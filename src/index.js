@@ -7,6 +7,7 @@ import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { answerWithAI } from './ai.js';
+import { safeError } from './log-safety.js';
 
 const bot = new Bot(config.telegramToken);
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
@@ -48,7 +49,7 @@ async function showSlots(ctx, date) {
 
 bot.callbackQuery(/^date:(.+)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
-  try { await showSlots(ctx, parseDate(ctx.match[1])); } catch (error) { console.error(error); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+  try { await showSlots(ctx, parseDate(ctx.match[1])); } catch (error) { console.error(safeError(error)); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
 });
 
 bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
@@ -78,7 +79,7 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx.reply(`Agendamento confirmado!\n\n${service.name}\n${formatDate(start)} às ${formatTime(start)}\n\nAté lá!`);
   } catch (error) {
-    console.error(error);
+    console.error(safeError(error));
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
     await ctx.reply('Tive um problema ao gravar na agenda. Verifique a configuração do Google Calendar e tente novamente.');
   }
@@ -112,12 +113,12 @@ bot.on('message:text', async (ctx) => {
   if (session.step === 'date') {
     const date = parseDate(text);
     if (!date) return ctx.reply('Digite uma data como 25/10 ou use os botões abaixo.', { reply_markup: dateKeyboard() });
-    try { return await showSlots(ctx, date); } catch (error) { console.error(error); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+    try { return await showSlots(ctx, date); } catch (error) { console.error(safeError(error)); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
   }
   await ctx.reply('Use /start para iniciar um novo agendamento ou /cancelar para sair.');
 });
 
-bot.catch((error) => console.error('Bot error:', error));
+bot.catch((error) => console.error('Bot error:', safeError(error)));
 
 if (process.env.POLLING === 'true') {
   bot.start({ onStart: () => console.log(`${config.businessName} bot iniciado em modo polling.`) });
@@ -147,7 +148,7 @@ if (process.env.POLLING === 'true') {
       try {
         await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined });
         console.log(`Webhook registrado em ${baseUrl}${webhookPath}`);
-      } catch (error) { console.error('Falha ao registrar webhook:', error); }
+      } catch (error) { console.error('Falha ao registrar webhook:', safeError(error)); }
     } else {
       console.warn('PUBLIC_URL/RENDER_EXTERNAL_URL ausente; webhook não registrado.');
     }
