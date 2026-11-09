@@ -349,6 +349,8 @@ Implementado nesta branch (detalhes no livro, seção 11.33):
 
 - `src/confirmation.js`: a mensagem inteira precisa ser confirmação; “sim mas prefiro às 15h” deixou de confirmar, e “sim, pode marcar” passou a confirmar. Também vale para pedidos (`order-workflow.js`).
 - `src/date.js`: data sem ano passada há mais de 6 meses, ou inexistente no ano corrente, vai para o próximo ano; data recém-passada continua sendo recusada. Relógio injetável `{ now }`.
-- Detalhes e trade-offs: livro, seção 11.34. Validação local: 124 testes aprovados, 0 falhas. Conferir o CI do commit publicado.
+- Detalhes e trade-offs: livro, seção 11.34. Validação local: 124 testes aprovados, 0 falhas.
+
+**CI:** o workflow do commit `983ddf6` terminou como falha sem criar nenhum job, também na nova tentativa; o arquivo de workflow não mudou. A causa provável está do lado do GitHub, como minutos do Actions esgotados no repositório privado ou instabilidade, mas não foi confirmada. A suíte foi então executada localmente no Node 20.20.2, a mesma versão do CI: `node --check src/index.js` aprovado e 124 testes aprovados, nenhum falho. Verificar o Actions antes de confiar no CI para os próximos commits.
 
 Os quatro riscos da revisão de 09/11 foram tratados. **Próximos passos sugeridos:** (1) postflight do Supabase de desenvolvimento, que exige login da pessoa usuária; (2) decidir o merge do PR #2 (hotfix do histórico em produção); (3) idempotência no Apps Script, se ele continuar sendo o adaptador de produção.

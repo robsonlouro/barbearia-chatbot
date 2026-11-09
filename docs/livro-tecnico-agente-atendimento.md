@@ -773,6 +773,8 @@ Agora `src/confirmation.js` normaliza acentos, troca pontuação e emojis por es
 
 `test/ai-confirmation.test.js` ganhou casos de pontuação, emoji e cortesia aceitos, e de frases que começam afirmando mas alteram ou perguntam. `test/date.test.js` cobre virada do ano, data recém-passada, ano explícito, datas inválidas, 29/02 e palavras relativas com relógio fixo. Com as funções antigas recolocadas temporariamente, 5 desses testes falham.
 
-**Validação local:** 124 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Conferir o CI do commit publicado.
+**Validação local:** 124 testes aprovados, 0 falhas; `node --check src/index.js` aprovado.
+
+**CI:** o workflow do commit `983ddf6` terminou como falha sem criar nenhum job, também na nova tentativa; o arquivo de workflow não mudou. A causa provável está do lado do GitHub, como minutos do Actions esgotados no repositório privado ou instabilidade, mas não foi confirmada. A suíte foi então executada localmente no Node 20.20.2, a mesma versão do CI: `node --check src/index.js` aprovado e 124 testes aprovados, nenhum falho. Verificar o Actions antes de confiar no CI para os próximos commits.
 
 Com isso, os quatro riscos registrados na seção 11.32 foram tratados. Continuam pendentes o postflight do Supabase de desenvolvimento, a idempotência no Apps Script e a persistência da deduplicação e das travas entre processos.
