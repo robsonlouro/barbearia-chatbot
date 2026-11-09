@@ -322,3 +322,11 @@ Uma revisão de código encontrou e corrigiu uma falha no motor de conversa. O h
 **Riscos identificados na revisão, ainda não implementados (ver livro 11.32):** timeout de 10 s do webhook com reentrega pelo Telegram e confirmação direta sem chave idempotente; segredo do webhook que falha aberto, permitindo forjar comandos de administrador; confirmação aceita por prefixo (“sim mas…”); data sem ano interpretada no passado na virada do ano.
 
 **Próximos passos sugeridos:** (1) concluir o postflight pendente no Supabase de desenvolvimento; (2) tratar timeout/deduplicação do webhook e segredo obrigatório; (3) endurecer a regra de confirmação e a data sem ano. A ordem pode mudar por decisão da pessoa usuária.
+
+### Atualização de estado — hotfix do histórico para produção (09/11/2026)
+
+A `main`, que representa o bot em produção, tinha o mesmo bug de histórico. Com autorização da pessoa usuária, a correção foi portada sem alterar a `main` diretamente: branch `fix/ai-history-main`, criada a partir de `main`, com **PR #2 aberto para `main` e não mesclado**. O merge e o deploy ficam a cargo da pessoa usuária.
+
+O hotfix inclui `src/conversation-history.js` idêntico ao desta branch, ajustes mínimos em `src/ai.js`, script `npm test` e `test/conversation-history.test.js`. Na simulação com OpenAI falsa contra o `ai.js` da `main`, foram 40/40 falhas antes e 0/40 depois; 4 testes passaram localmente. A `main` não tem workflow de CI, então o PR #2 não executa checks. Não houve teste com OpenAI/Telegram reais.
+
+**Ao mesclar esta branch na `main` no futuro:** `src/conversation-history.js` não deve conflitar; em `src/ai.js` e `package.json`, manter a versão desta branch.
