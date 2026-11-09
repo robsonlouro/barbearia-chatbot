@@ -339,7 +339,7 @@ Implementado nesta branch (detalhes no livro, seção 11.33):
 - Confirmação direta: cada resumo gera `confirmationKey` na sessão, repassada como chave idempotente quando a agenda a suporta (Google ou Apps Script certificado). Uma trava por conversa no processo devolve `in_progress` para confirmações simultâneas, nos fluxos guiado e de IA.
 - `.env.example` e README documentam o segredo obrigatório.
 
-**Validação local:** 117 testes aprovados, 0 falhas; handler real do grammY testado em servidor HTTP local; inicialização verificada sem segredo, com o valor de exemplo e com segredo válido. Conferir o CI do commit publicado. Nenhuma migração aplicada; PR #1 continua draft.
+**Validação local:** 117 testes aprovados, 0 falhas; handler real do grammY testado em servidor HTTP local; inicialização verificada sem segredo, com o valor de exemplo e com segredo válido. Os dois checks do GitHub Actions passaram no commit `b92c9a7` (Node 20): sintaxe aprovada, 117 testes aprovados e nenhum falho. Nenhuma migração aplicada; PR #1 continua draft.
 
 **Antes de qualquer deploy desta branch:** conferir no Render que `TELEGRAM_WEBHOOK_SECRET` tem 24+ caracteres válidos, ou o bot não sobe. Deduplicação e trava são por processo; o Apps Script continua sem idempotência.
 

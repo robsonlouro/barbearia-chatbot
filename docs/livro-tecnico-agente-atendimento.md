@@ -753,7 +753,7 @@ Esta etapa trata três riscos registrados na revisão da seção 11.32.
 
 `test/webhook-security.test.js` valida o segredo e a deduplicação e executa o handler real do grammY num servidor HTTP local, sem rede externa: segredo errado recebe 401 sem executar handlers; um handler lento recebe 200 antes de terminar e conclui depois; uma reentrega executa o handler uma única vez. Com `onTimeout: 'throw'` recolocado temporariamente, o teste do timeout falha com `Request timed out after 50 ms`. Em `test/appointment-confirmation.test.js`, três casos novos cobrem a chave enviada somente quando suportada, a recusa de confirmação simultânea da mesma conversa (sem bloquear outra conversa) e a liberação da trava após falha. Também foi verificado manualmente que `node src/index.js` em modo webhook não inicia sem segredo nem com o valor de exemplo, e inicia com um segredo aleatório de 64 caracteres.
 
-**Validação local:** 117 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Conferir o CI do commit publicado.
+**Validação local:** 117 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Os dois checks do GitHub Actions passaram no commit `b92c9a7` (Node 20): sintaxe aprovada, 117 testes aprovados e nenhum falho.
 
 **Pré-requisitos de deploy acrescentados:** `TELEGRAM_WEBHOOK_SECRET` com 24 ou mais caracteres válidos no Render; para o `upsert` por chave no Supabase, a migração `202610240003_appointment_idempotency.sql` aplicada antes do deploy, como já previsto.
 
