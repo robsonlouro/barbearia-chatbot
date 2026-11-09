@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { SERVICES } from './services.js';
+import { isExplicitConfirmation } from './confirmation.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { getSession, saveSession, clearSession } from './store.js';
@@ -52,10 +53,6 @@ const tools = [
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente do Telegram'; }
-function isExplicitConfirmation(text) {
-  const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-  return /^(sim|s|confirmo|confirmar|pode marcar|pode agendar|pode confirmar|esta certo|tudo certo|ok|pode ser)([.! ]|$)/.test(value);
-}
 
 async function executeTool(name, args, { chatId, customerName, session, userText }) {
   if (name === 'consultar_horarios') {
