@@ -98,7 +98,9 @@ bot.on('message:text', async (ctx) => {
       });
       return ctx.reply(reply);
     } catch (error) {
-      console.error('OpenAI error:', { status: error?.status, code: error?.code, type: error?.type });
+      // Erros da API da OpenAI têm status; mantenha só campos sem dados da conta.
+      if (error?.status) console.error('OpenAI error:', { status: error.status, code: error?.code, type: error?.type });
+      else console.error('Falha no fluxo da IA:', safeError(error));
       await ctx.reply('Tive uma instabilidade momentânea. Vou continuar pelo fluxo guiado.');
     }
   }

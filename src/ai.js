@@ -5,6 +5,7 @@ import { SERVICES } from './services.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { getSession, saveSession, clearSession } from './store.js';
+import { safeError } from './log-safety.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
 
 const tools = [
@@ -141,7 +142,16 @@ export async function answerWithAI({ chatId, text, customerName, session }) {
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { chatId, customerName, session, userText: text });
+      let result;
+      try {
+        result = await executeTool(toolCall.function.name, args, { chatId, customerName, session, userText: text });
+      } catch (error) {
+        // Consultas sem efeito externo viram resposta da ferramenta; a confirmação
+        // continua propagando, porque a reserva pode ter sido criada antes da falha.
+        if (toolCall.function.name === 'confirmar_agendamento') throw error;
+        console.error(`Falha na ferramenta ${toolCall.function.name}:`, safeError(error));
+        result = { ok: false, message: 'Não foi possível consultar a agenda agora. Peça desculpas e sugira tentar novamente em instantes; não invente horários.' };
+      }
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
