@@ -725,7 +725,7 @@ Para testar o loop sem rede, `answerWithAI` aceita `modelClient` e `sessionStore
 
 `test/conversation-history.test.js` cobre limpeza de histórico legado, limite, início pelo cliente e entrada malformada. `test/ai-history.test.js` executa o loop real de `answerWithAI` com modelo e sessões em memória: 15 turnos com 0 a 3 rodadas de ferramenta, recuperação de sessão corrompida e ausência do histórico no prompt de sistema. O modelo falso valida a sequência com as mesmas regras da API. Com a lógica antiga recolocada temporariamente, os dois primeiros testes falham com “mensagem tool sem tool_calls correspondente”; com a correção, passam.
 
-**Validação local:** `node --check src/index.js` aprovado; `npm test` com 109 testes aprovados e nenhum falho (Node 22). O resultado do CI deve ser conferido no commit publicado.
+**Validação local:** `node --check src/index.js` aprovado; `npm test` com 109 testes aprovados e nenhum falho (Node 22). Os dois checks do GitHub Actions passaram no commit `baa60ce` (Node 20): sintaxe aprovada, 109 testes aprovados e nenhum falho.
 
 **Outros riscos encontrados na mesma revisão (propostas, ainda não implementadas):**
 

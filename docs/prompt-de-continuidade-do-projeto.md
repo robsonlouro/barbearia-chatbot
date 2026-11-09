@@ -317,7 +317,7 @@ Uma revisão de código encontrou e corrigiu uma falha no motor de conversa. O h
 - `answerWithAI` aceita `modelClient` e `sessionStore` opcionais para testes; produção continua com SDK OpenAI e `src/store.js`.
 - Detalhes, trade-off e validação: livro técnico, seção 11.32.
 
-**Validação local:** 109 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Os novos testes falham com a lógica antiga recolocada. Conferir o CI do commit publicado. Nenhuma migração aplicada; PR #1 continua draft.
+**Validação local:** 109 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Os novos testes falham com a lógica antiga recolocada. Os dois checks do GitHub Actions passaram no commit `baa60ce` (Node 20): sintaxe aprovada, 109 testes aprovados e nenhum falho. Nenhuma migração aplicada; PR #1 continua draft.
 
 **Riscos identificados na revisão, ainda não implementados (ver livro 11.32):** timeout de 10 s do webhook com reentrega pelo Telegram e confirmação direta sem chave idempotente; segredo do webhook que falha aberto, permitindo forjar comandos de administrador; confirmação aceita por prefixo (“sim mas…”); data sem ano interpretada no passado na virada do ano.
 
