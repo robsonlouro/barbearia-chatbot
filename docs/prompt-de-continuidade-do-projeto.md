@@ -344,3 +344,11 @@ Implementado nesta branch (detalhes no livro, seção 11.33):
 **Antes de qualquer deploy desta branch:** conferir no Render que `TELEGRAM_WEBHOOK_SECRET` tem 24+ caracteres válidos, ou o bot não sobe. Deduplicação e trava são por processo; o Apps Script continua sem idempotência.
 
 **Ainda pendente da revisão:** confirmação por prefixo (“sim mas…”) e data sem ano na virada do ano. O postflight do Supabase de desenvolvimento continua pendente. O PR #2 (hotfix do histórico para `main`) segue aberto, aguardando decisão de merge.
+
+### Atualização de estado — confirmação e datas (09/11/2026)
+
+- `src/confirmation.js`: a mensagem inteira precisa ser confirmação; “sim mas prefiro às 15h” deixou de confirmar, e “sim, pode marcar” passou a confirmar. Também vale para pedidos (`order-workflow.js`).
+- `src/date.js`: data sem ano passada há mais de 6 meses, ou inexistente no ano corrente, vai para o próximo ano; data recém-passada continua sendo recusada. Relógio injetável `{ now }`.
+- Detalhes e trade-offs: livro, seção 11.34. Validação local: 124 testes aprovados, 0 falhas. Conferir o CI do commit publicado.
+
+Os quatro riscos da revisão de 09/11 foram tratados. **Próximos passos sugeridos:** (1) postflight do Supabase de desenvolvimento, que exige login da pessoa usuária; (2) decidir o merge do PR #2 (hotfix do histórico em produção); (3) idempotência no Apps Script, se ele continuar sendo o adaptador de produção.

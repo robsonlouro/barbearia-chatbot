@@ -758,3 +758,21 @@ Esta etapa trata três riscos registrados na revisão da seção 11.32.
 **Pré-requisitos de deploy acrescentados:** `TELEGRAM_WEBHOOK_SECRET` com 24 ou mais caracteres válidos no Render; para o `upsert` por chave no Supabase, a migração `202610240003_appointment_idempotency.sql` aplicada antes do deploy, como já previsto.
 
 **Ainda pendente da revisão:** confirmação aceita por prefixo (“sim mas…”) e data sem ano interpretada no passado na virada do ano.
+
+### 11.34 Confirmação pela mensagem inteira e datas na virada do ano
+
+Estes são os dois últimos ajustes da revisão de 09/11/2026.
+
+**Confirmação explícita (implementado).** `isExplicitConfirmation` verificava só o começo da mensagem. “sim mas prefiro às 15h” passava como confirmação. A regra protege o executor justamente quando o modelo erra, então ela não pode aceitar uma frase que muda a proposta. Ao mesmo tempo, a regra antiga recusava confirmações legítimas com vírgula, como “sim, pode marcar” e “Ok, confirmo.”, porque só aceitava espaço, ponto ou exclamação depois da palavra inicial.
+
+Agora `src/confirmation.js` normaliza acentos, troca pontuação e emojis por espaço e exige que **a mensagem inteira** seja composta de frases de confirmação (`sim`, `confirmo`, `pode marcar`, `tá certo`, `ok`…), com cortesias opcionais (`por favor`, `obrigado`). Cortesia sozinha não confirma. Números, horários, “mas”, “não” e perguntas como “pode ser às 17?” fazem a mensagem não ser confirmação. A mesma função é usada por `src/order-workflow.js`, então pedidos também passam a exigir confirmação pela mensagem inteira.
+
+**Trade-off:** respostas afirmativas fora da lista, como “fechado” ou “bora”, não confirmam. O modelo então pede uma confirmação clara. Preferimos uma pergunta a mais a uma reserva que o cliente não autorizou. A lista pode crescer com exemplos reais de conversa.
+
+**Data sem ano (implementado).** “05/01” digitado em dezembro era lido como janeiro do ano corrente, já passado, e o cliente recebia “Essa data já passou”. `parseDate` agora usa o ano seguinte quando a data sem ano já passou há **mais de 6 meses**, ou quando ela não existe no ano corrente (29/02 fora de ano bissexto). Uma data passada há pouco tempo, como “09/11” digitado em 10/11, continua no passado: provavelmente é erro de digitação, e o cliente deve ser avisado em vez de receber horários de outro ano. Datas com ano explícito não mudam. `parseDate` aceita um relógio opcional (`{ now }`) para testes.
+
+`test/ai-confirmation.test.js` ganhou casos de pontuação, emoji e cortesia aceitos, e de frases que começam afirmando mas alteram ou perguntam. `test/date.test.js` cobre virada do ano, data recém-passada, ano explícito, datas inválidas, 29/02 e palavras relativas com relógio fixo. Com as funções antigas recolocadas temporariamente, 5 desses testes falham.
+
+**Validação local:** 124 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Conferir o CI do commit publicado.
+
+Com isso, os quatro riscos registrados na seção 11.32 foram tratados. Continuam pendentes o postflight do Supabase de desenvolvimento, a idempotência no Apps Script e a persistência da deduplicação e das travas entre processos.
