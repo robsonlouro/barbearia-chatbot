@@ -369,3 +369,9 @@ Ao trocar o segredo do webhook no Render, `TELEGRAM_BOT_TOKEN` ficou inválido: 
 - Produção: **PR #3** (`fix/safe-error-logs-main` → `main`), não mesclado. Um merge local simulado de PR #2 + PR #3 sobre a `main` não teve conflitos e passou nos 8 testes.
 
 **Pendências da pessoa usuária:** merge dos PRs #2 e #3; troca do segredo exposto, se ainda não foi feita; postflight no Supabase de desenvolvimento.
+
+### Atualização de estado — hotfixes em produção (09/11/2026)
+
+A pedido da pessoa usuária, foram mesclados na `main`: **PR #2** (histórico da IA, merge `73257dd`) e **PR #3** (logs sem payload, merge `f062c96`). O Render fez o deploy automático dos dois; nos logs, os dois inícios registraram `Webhook registrado` sem erros (15:58 e 16:00). A `main` agora contém `src/conversation-history.js`, `src/log-safety.js` e o script `npm test`. **Ao mesclar esta branch na `main`:** em `src/ai.js`, `src/index.js` e `package.json`, manter a versão desta branch; os módulos novos são idênticos.
+
+**Pendências da pessoa usuária:** troca do `TELEGRAM_WEBHOOK_SECRET` exposto no log das 15:39, se ainda não foi feita; postflight no Supabase de desenvolvimento. PR #1 continua draft.
