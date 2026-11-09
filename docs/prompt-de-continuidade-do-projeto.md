@@ -399,7 +399,7 @@ O cliente respondeu "pode sim" em produção e precisou confirmar duas vezes. `s
 
 Decisão aprovada: botões como forma principal de confirmar, lista como alternativa para texto digitado; classificadora por IA fica como evolução. `src/confirmation-buttons.js` e `src/index.js`: o resumo da IA e o do fluxo guiado mostram [Confirmar agendamento] [Escolher outro]; o botão carrega a chave da proposta, e resumos antigos não confirmam. 135 testes aprovados localmente. Detalhes: livro, seção 11.41. Backport para a `main` por PR próprio.
 
-**PR #6** (`feat/confirmation-buttons-main` → `main`), não mesclado: botões com chave da proposta para produção e revalidação da disponibilidade no handler "Confirmar", que a `main` não fazia. Após o merge, fazer o teste manual descrito no PR.
+**PR #6** (`feat/confirmation-buttons-main` → `main`), mesclado (`bfeceaf`): botões com chave da proposta para produção e revalidação da disponibilidade no handler "Confirmar", que a `main` não fazia. Após o merge, fazer o teste manual descrito no PR.
 
 ### Atualização de estado — meus agendamentos (09/11/2026)
 
@@ -407,4 +407,10 @@ Decisão aprovada: a agenda do Google é a fonte da verdade (opção A). Impleme
 
 **Pré-requisitos de deploy:** `CUSTOMER_TAG_SECRET` no Render antes do merge, sem alterar depois; nova versão do Apps Script publicada na implantação existente.
 
-**PR #7** (`feat/my-bookings-main` → `main`), não mesclado: "meus agendamentos" para produção. A etiqueta usa a mesma identidade da branch (`barbearia-classica` + `telegram` + chat id), então os eventos continuam encontrados após a migração. Teste de ponta a ponta com o `Code.gs` real via HTTP; 29 testes aprovados. **Antes do merge:** `CUSTOMER_TAG_SECRET` no Render e nova versão do Apps Script, mantendo `APP_SECRET` e `CALENDAR_ID`.
+**PR #7** (`feat/my-bookings-main` → `main`), mesclado e implantado (`87e7cae`); funcionou depois de corrigir o `doPost` do Apps Script. Escopo: "meus agendamentos" para produção. A etiqueta usa a mesma identidade da branch (`barbearia-classica` + `telegram` + chat id), então os eventos continuam encontrados após a migração. Teste de ponta a ponta com o `Code.gs` real via HTTP; 29 testes aprovados. **Antes do merge:** `CUSTOMER_TAG_SECRET` no Render e nova versão do Apps Script, mantendo `APP_SECRET` e `CALENDAR_ID`.
+
+### Atualização de estado — cancelamento pelo cliente (09/11/2026)
+
+Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`), não mesclado: botão "Cancelar" por agendamento em `/meusagendamentos`, com segundo toque [Sim, cancelar] / [Manter]; ação `cancelCustomerBooking` no Apps Script, que só apaga evento futuro com a tag do próprio cliente; ferramenta `oferecer_cancelamento`, que só mostra os botões e nunca cancela; `/cancelar` deixa de dizer "Agendamento cancelado" e passa a listar os horários. 36 testes aprovados. Detalhes: livro, seção 11.43.
+
+**Antes do merge:** publicar nova versão do Apps Script com `cancelCustomerBooking`, mantendo `APP_SECRET` e `CALENDAR_ID`. **Pendente:** portar o cancelamento para esta branch como capacidade `appointment.cancel`.

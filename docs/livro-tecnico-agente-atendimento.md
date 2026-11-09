@@ -897,3 +897,22 @@ externalId` com `CUSTOMER_TAG_SECRET`. Sem a chave, não se deriva o ID nem se g
 **Testes:** `test/customer-tag.test.js` (estabilidade, ausência do ID, variação por negócio, canal, contato e chave, desativação sem chave); `test/customer-bookings.test.js` (ordem, filtro de passados, nome do serviço, recusa sem tag ou sem adaptador, repasse da tag na reserva); `test/apps-script.test.js` executa o `Code.gs` real numa VM do Node com `CalendarApp` falso (tags gravadas, descrição sem Chat ID, listagem só dos eventos do cliente, ignorando bloqueios pessoais, recusa de tag malformada e de segredo errado).
 
 **Validação local:** 144 testes aprovados, 0 falhas; o bot inicia e avisa no log quando `CUSTOMER_TAG_SECRET` falta.
+
+**Implantação em produção (09/11/2026).** O PR #7 foi mesclado (`87e7cae`). O primeiro teste falhou com `unknown_action` no log: o Apps Script publicado tinha as funções novas, mas faltava no `doPost` a linha que encaminha `listCustomerBookings`. Depois de corrigir e publicar uma nova versão, a listagem funcionou. Lição: o log `unknown_action` indica sempre um `doPost` desatualizado ou uma versão não publicada.
+
+### 11.43 Cancelamento pelo próprio cliente
+
+**Pedido:** depois de "meus agendamentos", o cliente precisa conseguir desmarcar.
+
+**Desenho:**
+
+- **Dois toques.** `/meusagendamentos` mostra um botão "Cancelar <serviço> · dd/mm hh:mm" por agendamento. O toque relê a agenda e pergunta "Cancelar este agendamento?" com [Sim, cancelar] e [Manter]. Nada é apagado no primeiro toque.
+- **A agenda decide quem pode cancelar.** O botão carrega o ID do evento (o iCalUID do Apps Script cabe nos 64 bytes de `callback_data`). A ação `cancelCustomerBooking` do Apps Script só apaga se a tag `customerTag` do evento for a do cliente e se o horário ainda não começou. Evento inexistente e evento de outra pessoa dão a mesma resposta (`not_found`), então um botão forjado não cancela nem revela evento alheio. No caminho Google API, a mesma verificação usa `extendedProperties.private`.
+- **A IA não cancela.** A ferramenta `oferecer_cancelamento` só pede ao canal, pelo objeto `effects`, que mostre os botões depois da resposta. Cancelar é efeito externo irreversível e fica fora do alcance do modelo, como a confirmação de agendamento (seção 11.41).
+- **`/cancelar` corrigido.** Antes respondia "Agendamento cancelado" mas só limpava a conversa, e o cliente podia achar que tinha desmarcado. Agora diz que interrompeu o agendamento em andamento e lista os horários marcados com os botões.
+- **Supabase**, quando configurado: o registro em `appointments` é marcado `cancelled`. Uma falha ali é só registrada no log, porque a agenda, que é a fonte da verdade, já foi alterada.
+- Toque duplo em "Sim, cancelar" é ignorado enquanto o primeiro processa (`cancellingEvents`); um toque repetido depois disso recebe `not_found`.
+
+**Entrega:** PR #8 (`feat/cancel-booking-main` → `main`), feito primeiro na produção a pedido da pessoa usuária. Testes: `Code.gs` em VM (só o dono cancela; evento já iniciado é recusado; segunda tentativa dá `not_found`), ponta a ponta `calendar.js` → HTTP → `Code.gs` e botões dentro do limite. 36 testes aprovados (Node 22 e 20); a mutação que remove a checagem da tag derruba 2 testes. **Pendente:** portar para esta branch como capacidade `appointment.cancel` no runtime do negócio.
+
+**Operação:** antes do deploy, publicar nova versão do Apps Script com `cancelCustomerBooking`. Sem ela, o cancelamento falha com `unknown_action` e nada é apagado.
