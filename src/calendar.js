@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { upsertAppointment } from './db.js';
+import { SERVICES } from './services.js';
 
 function getCalendar() {
   if (!config.serviceAccountJson) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON não configurado.');
@@ -63,15 +64,20 @@ export function buildSlots(day, duration, busyEvents) {
   return slots;
 }
 
-export async function createBooking({ service, start, customerName, chatId }) {
+// O ID do contato não vai para a agenda: a etiqueta HMAC liga o evento ao cliente.
+const bookingDescription = (customerName) => `Agendamento criado pelo assistente virtual. Cliente: ${customerName}.`;
+
+export async function createBooking({ service, start, customerName, chatId, customerTag = null }) {
   const end = start.plus({ minutes: service.duration });
   if (config.appsScriptUrl) {
     const booking = await appsScriptRequest({
       action: 'createBooking',
       summary: `${service.name} — ${customerName}`,
-      description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
+      description: bookingDescription(customerName),
       start: start.toISO(),
       end: end.toISO(),
+      serviceId: service.id,
+      ...(customerTag ? { customerTag } : {}),
     });
     await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: booking.id });
     return booking;
@@ -81,11 +87,44 @@ export async function createBooking({ service, start, customerName, chatId }) {
     calendarId: config.calendarId,
     requestBody: {
       summary: `${service.name} — ${customerName}`,
-      description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
+      description: bookingDescription(customerName),
       start: { dateTime: start.toISO(), timeZone: config.timezone },
       end: { dateTime: end.toISO(), timeZone: config.timezone },
+      extendedProperties: { private: { serviceId: service.id, ...(customerTag ? { customerTag } : {}) } },
     },
   });
   await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: response.data.id });
   return { id: response.data.id, htmlLink: response.data.htmlLink };
+}
+
+// Agendamentos futuros de um cliente, lidos da agenda (fonte da verdade) pela etiqueta.
+export async function listUpcomingBookings(customerTag, { days = 90 } = {}) {
+  if (!/^[0-9a-f]{64}$/.test(String(customerTag || ''))) throw new Error('A consulta de agendamentos não está configurada.');
+  const now = DateTime.now().setZone(config.timezone);
+  const from = now.toUTC().toISO();
+  const to = now.plus({ days }).toUTC().toISO();
+  let events;
+  if (config.appsScriptUrl) {
+    events = (await appsScriptRequest({ action: 'listCustomerBookings', customerTag, timeMin: from, timeMax: to })).events || [];
+  } else {
+    const response = await getCalendar().events.list({
+      calendarId: config.calendarId, timeMin: from, timeMax: to, singleEvents: true, orderBy: 'startTime',
+      privateExtendedProperty: [`customerTag=${customerTag}`],
+    });
+    events = (response.data.items || []).filter((event) => event.status !== 'cancelled').map((event) => ({
+      id: event.id,
+      start: event.start.dateTime || event.start.date,
+      end: event.end.dateTime || event.end.date,
+      serviceId: event.extendedProperties?.private?.serviceId,
+    }));
+  }
+  return events
+    .map((event) => ({
+      id: event.id,
+      start: DateTime.fromISO(event.start, { zone: config.timezone }),
+      end: DateTime.fromISO(event.end, { zone: config.timezone }),
+      serviceName: SERVICES.find((service) => service.id === event.serviceId)?.name || 'Agendamento',
+    }))
+    .filter((booking) => booking.start.isValid && booking.end > now)
+    .sort((a, b) => a.start.toMillis() - b.start.toMillis());
 }

@@ -5,7 +5,8 @@ import { config } from './config.js';
 import { SERVICES } from './services.js';
 import { isExplicitConfirmation } from './confirmation.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings } from './calendar.js';
+import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { safeError } from './log-safety.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
@@ -51,6 +52,14 @@ const tools = [
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_meus_agendamentos',
+      description: 'Lista os agendamentos futuros da pessoa cliente desta conversa. Use quando ela perguntar pelos próprios agendamentos.',
+      parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    },
+  },
 ];
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
@@ -77,7 +86,14 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const date = start.startOf('day');
     const busy = await listBusyEvents(date);
     const validSlots = buildSlots(date, service.duration, busy).map((slot) => slot.toISO());
-    if (!validSlots.includes(start.toISO())) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    if (!validSlots.includes(start.toISO())) {
+      // Se o horário está ocupado pelo próprio cliente, diga isso em vez de "indisponível".
+      const tag = telegramCustomerTag(chatId);
+      const own = tag ? await listUpcomingBookings(tag).catch(() => []) : [];
+      const sameSlot = own.find((booking) => booking.start.toMillis() === start.toMillis());
+      if (sameSlot) return { ok: false, alreadyBookedByCustomer: true, message: `A pessoa cliente já tem ${sameSlot.serviceName} marcado neste horário (${formatDate(sameSlot.start)} às ${formatTime(sameSlot.start)}). Não marque de novo.` };
+      return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    }
     await saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID() });
     return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
   }
@@ -90,9 +106,20 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(start.startOf('day'));
     const stillAvailable = buildSlots(start.startOf('day'), service.duration, busy).some((slot) => slot.toISO() === start.toISO());
     if (!stillAvailable) return { ok: false, message: 'Esse horário acabou de ser ocupado. Vou precisar consultar os horários novamente.' };
-    const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId });
+    const booking = await createBooking({ service, start, customerName: normalizeName(customerName), chatId, customerTag: telegramCustomerTag(chatId) });
     await clearSession(chatId);
     return { ok: true, service: service.name, date: formatDate(start), time: formatTime(start), eventId: booking.id };
+  }
+
+  if (name === 'consultar_meus_agendamentos') {
+    const tag = telegramCustomerTag(chatId);
+    if (!tag) return { ok: false, message: 'A consulta de agendamentos não está disponível agora. Não invente agendamentos.' };
+    const bookings = await listUpcomingBookings(tag);
+    return {
+      ok: true,
+      bookings: bookings.map((booking) => ({ service: booking.serviceName, date: formatDate(booking.start), start: formatTime(booking.start), end: formatTime(booking.end) })),
+      message: bookings.length ? undefined : 'Nenhum agendamento futuro encontrado para esta pessoa.',
+    };
   }
 
   return { ok: false, message: 'Ferramenta desconhecida.' };
@@ -106,7 +133,7 @@ function systemPrompt(session) {
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
-Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem por agendamentos anteriores, explique que essa consulta ainda não está disponível em vez de inventar uma resposta. Use /cancelar para cancelar.
+Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem pelos próprios agendamentos, use consultar_meus_agendamentos e mostre apenas os futuros; não invente agendamentos. Use /cancelar para cancelar.
 
 Estado atual da conversa: ${JSON.stringify(state)}`;
 }
