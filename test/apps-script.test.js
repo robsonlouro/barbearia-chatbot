@@ -6,11 +6,12 @@ import vm from 'node:vm';
 // Executa apps-script/Code.gs com CalendarApp e ContentService falsos.
 async function loadScript() {
   const events = [];
+  let createdCount = 0;
   const calendar = {
     getName: () => 'Barbearia',
     createEvent(title, start, end, options) {
       const tags = {};
-      const id = `evt-${events.length}`;
+      const id = `evt-${(createdCount += 1)}`;
       const event = {
         title,
         start,

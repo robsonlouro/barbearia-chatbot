@@ -65,6 +65,8 @@ bot.callbackQuery(CANCEL_ASK_PATTERN, async (ctx) => {
     const booking = tag && (await listUpcomingBookings(tag)).find((item) => item.id === ctx.match[1]);
     await ctx.answerCallbackQuery();
     if (!booking) return ctx.reply(cancellationErrorMessage('not_found'));
+    // Permite responder "pode cancelar" por escrito em vez de tocar no botão.
+    await saveSession(ctx.chat.id, { ...(await getSession(ctx.chat.id)), pendingCancellation: { eventId: booking.id, preparedAt: DateTime.now().toISO() } });
     return ctx.reply(`Cancelar este agendamento?\n\n${bookingLine(booking)}`, { reply_markup: cancelConfirmKeyboard(booking.id) });
   } catch (error) {
     console.error('Falha ao preparar cancelamento:', safeError(error));
@@ -73,7 +75,13 @@ bot.callbackQuery(CANCEL_ASK_PATTERN, async (ctx) => {
   }
 });
 
+async function forgetPendingCancellation(chatId) {
+  const session = await getSession(chatId);
+  if (session.pendingCancellation) await saveSession(chatId, { ...session, pendingCancellation: null });
+}
+
 bot.callbackQuery(CANCEL_KEEP, async (ctx) => {
+  await forgetPendingCancellation(ctx.chat.id);
   await ctx.answerCallbackQuery({ text: 'Agendamento mantido.' });
   await ctx.editMessageText('Combinado, seu agendamento continua marcado.').catch(() => {});
 });
@@ -89,6 +97,7 @@ bot.callbackQuery(CANCEL_YES_PATTERN, async (ctx) => {
       return ctx.reply('O cancelamento ainda não está disponível.');
     }
     const cancelled = await cancelCustomerBooking(tag, eventId);
+    await forgetPendingCancellation(ctx.chat.id);
     await ctx.answerCallbackQuery({ text: 'Agendamento cancelado.' });
     const text = `Agendamento cancelado:\n\n${bookingLine(cancelled)}\n\nQuando quiser marcar de novo, digite /start.`;
     await ctx.editMessageText(text).catch(() => ctx.reply(text));
@@ -206,8 +215,12 @@ bot.on('message:text', async (ctx) => {
         effects,
       });
       // Proposta preparada pela IA: o cliente pode tocar no botão ou responder por texto.
+      // Pedido de cancelamento preparado pela IA: a resposta já leva [Sim, cancelar] [Manter].
       const proposal = pendingProposal(await getSession(ctx.chat.id));
-      await ctx.reply(reply, proposal ? { reply_markup: confirmationKeyboard(proposal.confirmationKey) } : undefined);
+      const markup = effects.cancelPrompt
+        ? cancelConfirmKeyboard(effects.cancelPrompt.eventId)
+        : proposal ? confirmationKeyboard(proposal.confirmationKey) : null;
+      await ctx.reply(reply, markup ? { reply_markup: markup } : undefined);
       if (effects.showCancelOptions) await showMyBookings(ctx);
       return;
     } catch (error) {

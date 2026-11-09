@@ -3,9 +3,10 @@ import { DateTime } from 'luxon';
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { SERVICES } from './services.js';
-import { isExplicitConfirmation } from './confirmation.js';
+import { isExplicitConfirmation, isExplicitCancellation } from './confirmation.js';
+import { cancellationErrorMessage } from './cancel-buttons.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings, cancelCustomerBooking, BookingCancellationError } from './calendar.js';
 import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { safeError } from './log-safety.js';
@@ -63,12 +64,39 @@ const tools = [
   {
     type: 'function',
     function: {
-      name: 'oferecer_cancelamento',
-      description: 'Use quando a pessoa cliente quiser cancelar ou desmarcar um agendamento já marcado. Não cancela nada: o bot mostra os agendamentos com botões de cancelar logo após a sua resposta.',
+      name: 'preparar_cancelamento',
+      description: 'Use quando a pessoa cliente quiser cancelar ou desmarcar um agendamento já marcado. Não cancela nada: prepara o pedido para ela confirmar. Informe booking_id quando souber qual agendamento é.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          booking_id: { type: 'string', description: 'O booking_id retornado por consultar_meus_agendamentos. Omita se não souber qual é.' },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'confirmar_cancelamento',
+      description: 'Cancela o agendamento preparado por preparar_cancelamento em um turno anterior. Só use quando a pessoa responder claramente que confirma, como sim, confirmo ou pode cancelar.',
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
 ];
+
+// Um pedido de cancelamento vale por 30 minutos; depois disso, prepara de novo.
+const CANCELLATION_TTL_MINUTES = 30;
+
+function activeCancellation(session) {
+  const pending = session?.pendingCancellation;
+  if (!pending?.eventId || !pending.preparedAt) return null;
+  const age = DateTime.now().diff(DateTime.fromISO(pending.preparedAt), 'minutes').minutes;
+  return age >= 0 && age <= CANCELLATION_TTL_MINUTES ? pending : null;
+}
+
+const describeBooking = (booking) => ({ service: booking.serviceName, date: formatDate(booking.start), start: formatTime(booking.start), end: formatTime(booking.end) });
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente do Telegram'; }
@@ -125,16 +153,48 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const bookings = await listUpcomingBookings(tag);
     return {
       ok: true,
-      bookings: bookings.map((booking) => ({ service: booking.serviceName, date: formatDate(booking.start), start: formatTime(booking.start), end: formatTime(booking.end) })),
+      bookings: bookings.map((booking) => ({ booking_id: booking.id, ...describeBooking(booking) })),
       message: bookings.length ? undefined : 'Nenhum agendamento futuro encontrado para esta pessoa.',
     };
   }
 
-  if (name === 'oferecer_cancelamento') {
-    // O cancelamento em si só acontece pelo botão "Sim, cancelar", nunca pela IA.
-    if (!telegramCustomerTag(chatId)) return { ok: false, message: 'O cancelamento não está disponível agora. Peça para a pessoa falar com a barbearia.' };
-    effects.showCancelOptions = true;
-    return { ok: true, message: 'Logo após a sua resposta, o bot mostrará os agendamentos futuros com um botão de cancelar em cada um. Diga em uma frase curta para tocar no horário que quer desmarcar. Não diga que algo foi cancelado e não liste os horários.' };
+  if (name === 'preparar_cancelamento') {
+    const tag = telegramCustomerTag(chatId);
+    if (!tag) return { ok: false, message: 'O cancelamento não está disponível agora. Peça para a pessoa falar com a barbearia.' };
+    const bookings = await listUpcomingBookings(tag);
+    if (!bookings.length) return { ok: false, message: 'A pessoa não tem agendamentos futuros. Diga isso; não há nada para cancelar.' };
+    let booking = null;
+    if (args.booking_id) {
+      booking = bookings.find((item) => item.id === args.booking_id);
+      if (!booking) return { ok: false, message: 'Esse booking_id não está entre os agendamentos futuros da pessoa. Use consultar_meus_agendamentos para obter o booking_id certo.' };
+    } else if (bookings.length === 1) {
+      [booking] = bookings;
+    } else {
+      // Vários agendamentos e nenhum escolhido: o bot mostra a lista com botões.
+      effects.showCancelOptions = true;
+      return { ok: true, needsChoice: true, bookings: bookings.map((item) => ({ booking_id: item.id, ...describeBooking(item) })), message: 'Pergunte qual agendamento a pessoa quer cancelar. Logo após a sua resposta, o bot mostra a lista com um botão de cancelar em cada um. Não diga que algo foi cancelado.' };
+    }
+    await saveSession(chatId, { ...(await getSession(chatId)), pendingCancellation: { eventId: booking.id, preparedAt: DateTime.now().toISO() } });
+    effects.cancelPrompt = { eventId: booking.id };
+    return { ok: true, booking: describeBooking(booking), message: 'Mostre o agendamento e pergunte se a pessoa confirma o cancelamento. Sua resposta vai com os botões "Sim, cancelar" e "Manter"; ela também pode responder por escrito. Nada foi cancelado ainda.' };
+  }
+
+  if (name === 'confirmar_cancelamento') {
+    // Só vale um pedido preparado em turno anterior e uma resposta afirmativa explícita.
+    const pending = activeCancellation(session);
+    if (!pending) return { ok: false, message: 'Não há cancelamento preparado. Use preparar_cancelamento e pergunte se a pessoa confirma.' };
+    if (!isExplicitCancellation(userText)) return { ok: false, message: 'A confirmação precisa ser explícita. Pergunte se a pessoa confirma o cancelamento.' };
+    const tag = telegramCustomerTag(chatId);
+    if (!tag) return { ok: false, message: 'O cancelamento não está disponível agora.' };
+    try {
+      const cancelled = await cancelCustomerBooking(tag, pending.eventId);
+      await saveSession(chatId, { ...(await getSession(chatId)), pendingCancellation: null });
+      return { ok: true, cancelled: describeBooking(cancelled), message: 'Agendamento cancelado na agenda. Confirme isso para a pessoa.' };
+    } catch (error) {
+      if (!(error instanceof BookingCancellationError)) throw error;
+      await saveSession(chatId, { ...(await getSession(chatId)), pendingCancellation: null });
+      return { ok: false, message: cancellationErrorMessage(error.code) };
+    }
   }
 
   return { ok: false, message: 'Ferramenta desconhecida.' };
@@ -148,15 +208,16 @@ function systemPrompt(session) {
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
-Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem pelos próprios agendamentos, use consultar_meus_agendamentos e mostre apenas os futuros; não invente agendamentos. Se a pessoa quiser cancelar ou desmarcar um horário já marcado, use oferecer_cancelamento; você nunca cancela sozinho e nunca diz que algo foi cancelado. Se ela só quiser desistir do agendamento em andamento, diga que nada foi marcado.
+Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem pelos próprios agendamentos, use consultar_meus_agendamentos e mostre apenas os futuros; não invente agendamentos. Se a pessoa quiser cancelar ou desmarcar um horário já marcado, use preparar_cancelamento (com o booking_id quando ela indicar qual, consultando os agendamentos antes se precisar); nunca peça confirmação de cancelamento sem ter chamado preparar_cancelamento. No turno seguinte, se ela confirmar (sim, confirmo, pode cancelar), use confirmar_cancelamento. Só diga que algo foi cancelado quando confirmar_cancelamento retornar ok. Se ela só quiser desistir do agendamento em andamento, diga que nada foi marcado.
 
 Estado atual da conversa: ${JSON.stringify(state)}`;
 }
 
 // effects recebe pedidos da IA para o canal (por exemplo, mostrar os botões de cancelar).
-export async function answerWithAI({ chatId, text, customerName, session, effects = {} }) {
-  if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
-  const client = new OpenAI({ apiKey: config.openaiApiKey });
+// client permite testar o fluxo com um modelo falso.
+export async function answerWithAI({ chatId, text, customerName, session, effects = {}, client = null }) {
+  if (!client && !config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
+  client ||= new OpenAI({ apiKey: config.openaiApiKey });
   const history = sanitizeHistory(session.history);
   const messages = [
     { role: 'system', content: systemPrompt(session) },
@@ -191,11 +252,14 @@ export async function answerWithAI({ chatId, text, customerName, session, effect
         // continua propagando, porque a reserva pode ter sido criada antes da falha.
         if (toolCall.function.name === 'confirmar_agendamento') throw error;
         console.error(`Falha na ferramenta ${toolCall.function.name}:`, safeError(error));
-        result = { ok: false, message: 'Não foi possível consultar a agenda agora. Peça desculpas e sugira tentar novamente em instantes; não invente horários.' };
+        result = toolCall.function.name === 'confirmar_cancelamento'
+          // A agenda pode ter apagado o evento antes da falha: não afirme nem negue.
+          ? { ok: false, message: 'Não consegui confirmar o cancelamento agora. Peça desculpas e oriente a conferir em /meusagendamentos em instantes; não diga que foi cancelado.' }
+          : { ok: false, message: 'Não foi possível consultar a agenda agora. Peça desculpas e sugira tentar novamente em instantes; não invente horários.' };
       }
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
   }
-  return 'Estou consultando a agenda. Pode me dizer novamente qual horário prefere?';
+  return 'Desculpe, me enrolei aqui. Pode me dizer de novo o que você precisa?';
 }

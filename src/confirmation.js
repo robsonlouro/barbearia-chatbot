@@ -16,11 +16,22 @@ const CONFIRMATION_PATTERN = new RegExp(
   `(?:\\s+(?:${phrasePattern([...CONFIRMATION_PHRASES, ...COURTESY_PHRASES])}))*$`,
 );
 
-export function isExplicitConfirmation(text) {
-  if (typeof text !== 'string') return false;
+// Respostas a "Confirma o cancelamento?" que só fazem sentido nesse contexto.
+// Usadas apenas para cancelar; "pode cancelar" nunca confirma um agendamento.
+const CANCELLATION_PHRASES = [
+  'cancela', 'cancelar', 'cancele', 'pode cancelar', 'quero cancelar', 'eu quero cancelar',
+  'desmarca', 'desmarcar', 'desmarque', 'pode desmarcar', 'quero desmarcar', 'eu quero desmarcar',
+];
+const CANCELLATION_PATTERN = new RegExp(
+  `^(?:(?:${phrasePattern(COURTESY_PHRASES)})\\s+)*(?:${phrasePattern([...CONFIRMATION_PHRASES, ...CANCELLATION_PHRASES])})` +
+  `(?:\\s+(?:${phrasePattern([...CONFIRMATION_PHRASES, ...CANCELLATION_PHRASES, ...COURTESY_PHRASES])}))*$`,
+);
+
+function normalizeAnswer(text) {
+  if (typeof text !== 'string') return null;
   // "Pode ser às 17?" ou "está certo?" são perguntas, não autorização.
-  if (text.includes('?')) return false;
-  const value = text
+  if (text.includes('?')) return null;
+  return text
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -28,7 +39,16 @@ export function isExplicitConfirmation(text) {
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return CONFIRMATION_PATTERN.test(value);
+}
+
+export function isExplicitConfirmation(text) {
+  const value = normalizeAnswer(text);
+  return value !== null && CONFIRMATION_PATTERN.test(value);
+}
+
+export function isExplicitCancellation(text) {
+  const value = normalizeAnswer(text);
+  return value !== null && CANCELLATION_PATTERN.test(value);
 }
 
 export function isSafeAppointmentConfirmation({ text, pendingStart, selectionPreparedThisTurn = false }) {
