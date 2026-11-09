@@ -18,6 +18,7 @@ import { createSupabaseApprovalRepository } from './supabase-approval-repository
 import { createHumanApprovalService } from './human-approval-service.js';
 import { createAppointmentConfirmationService } from './appointment-confirmation.js';
 import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler } from './webhook-security.js';
+import { safeError } from './log-safety.js';
 
 const bot = new Bot(config.telegramToken);
 // Primeiro middleware: uma reentrega do Telegram não executa os handlers de novo.
@@ -123,7 +124,7 @@ async function cancelPendingApproval(identity, session) {
   try {
     return await humanApprovalService.cancel({ approvalId: session.pendingApprovalId, identity });
   } catch (error) {
-    console.error('Falha ao cancelar aprovação pendente:', error);
+    console.error('Falha ao cancelar aprovação pendente:', safeError(error));
     return { status: 'unavailable' };
   }
 }
@@ -193,7 +194,7 @@ bot.command('responder', async (ctx) => {
     if (result.status === 'inactive') return ctx.reply('Esse chat não está em atendimento humano ativo.');
     await ctx.reply(`Mensagem enviada para o chat ${chatId}.`);
   } catch (error) {
-    console.error('Falha ao encaminhar resposta humana:', error);
+    console.error('Falha ao encaminhar resposta humana:', safeError(error));
     await ctx.reply('Não consegui enviar a mensagem. Confira o Chat ID e se o cliente já iniciou uma conversa com o bot.');
   }
 });
@@ -210,7 +211,7 @@ bot.command('retomar', async (ctx) => {
   });
   if (result.status === 'inactive') return ctx.reply('Esse chat não está em atendimento humano ativo.');
   if (result.status === 'resumed_not_notified') {
-    console.error('Falha ao avisar cliente sobre retomada:', result.error);
+    console.error('Falha ao avisar cliente sobre retomada:', safeError(result.error));
     return ctx.reply(`Atendimento retomado no chat ${chatId}, mas não consegui avisar o cliente.`);
   }
   await ctx.reply(`Atendimento automático retomado no chat ${chatId}.`);
@@ -253,7 +254,7 @@ async function reviewApproval(ctx, decision) {
         await bot.api.sendMessage(record.externalId, customerMessage);
         return ctx.reply(`Agendamento ${approvalId} aprovado e cliente avisado.`);
       } catch (error) {
-        console.error('Agendamento aprovado, mas falhou o aviso ao cliente:', error);
+        console.error('Agendamento aprovado, mas falhou o aviso ao cliente:', safeError(error));
         return ctx.reply(`Agendamento ${approvalId} aprovado, mas não consegui avisar o cliente.`);
       }
     }
@@ -266,7 +267,7 @@ async function reviewApproval(ctx, decision) {
         await bot.api.sendMessage(record.externalId, message);
         return ctx.reply(result.status === 'rejected' ? 'Solicitação rejeitada; cliente avisado.' : 'Solicitação expirada; cliente avisado.');
       } catch (error) {
-        console.error('Falha ao avisar cliente sobre resultado da aprovação:', error);
+        console.error('Falha ao avisar cliente sobre resultado da aprovação:', safeError(error));
         return ctx.reply('Decisão registrada, mas não consegui avisar o cliente.');
       }
     }
@@ -277,14 +278,14 @@ async function reviewApproval(ctx, decision) {
       try {
         await bot.api.sendMessage(record.externalId, 'A equipe está verificando o resultado do agendamento. Não envie outra solicitação; avisaremos você assim que confirmarmos.');
       } catch (error) {
-        console.error('Falha ao avisar cliente sobre reconciliação manual:', error);
+        console.error('Falha ao avisar cliente sobre reconciliação manual:', safeError(error));
       }
       return ctx.reply('Resultado externo incerto. A solicitação ficou bloqueada para evitar duplicidade; confira Google Calendar e Supabase antes de qualquer reconciliação.');
     }
     if (result.status === 'unauthorized') return ctx.reply('Você não tem permissão para usar esse comando.');
     return ctx.reply('Essa solicitação não está mais pendente e não foi executada novamente.');
   } catch (error) {
-    console.error('Falha ao revisar aprovação humana:', error);
+    console.error('Falha ao revisar aprovação humana:', safeError(error));
     return ctx.reply('Não consegui revisar a solicitação. Ela não deve ser reenviada até conferirmos seu estado.');
   }
 }
@@ -329,7 +330,7 @@ async function showSlots(ctx, date) {
 bot.callbackQuery(/^date:(.+)$/, async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
   await ctx.answerCallbackQuery();
-  try { await showSlots(ctx, parseDate(ctx.match[1], businessRuntime)); } catch (error) { console.error(error); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+  try { await showSlots(ctx, parseDate(ctx.match[1], businessRuntime)); } catch (error) { console.error(safeError(error)); await ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
 });
 
 bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
@@ -406,7 +407,7 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx.reply(`Agendamento confirmado!\n\n${confirmed.service.name}\n${formatDate(confirmed.start, businessRuntime)} às ${formatTime(confirmed.start)}\n\nAté lá!`);
   } catch (error) {
-    console.error('Falha ao confirmar ou solicitar aprovação:', error);
+    console.error('Falha ao confirmar ou solicitar aprovação:', safeError(error));
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
     await ctx.reply('Tive um problema ao gravar o agendamento ou solicitar a aprovação. Ele não deve ser considerado confirmado.');
   }
@@ -424,7 +425,7 @@ bot.on('message:text', async (ctx) => {
       try {
         await notifyAdmins(`💬 Mensagem durante atendimento humano\nCliente: ${customerName}\nChat ID: ${ctx.chat.id}\nMensagem: ${text}\n\nResponder: /responder ${ctx.chat.id} sua mensagem`);
       } catch (error) {
-        console.error('Falha ao notificar equipe sobre mensagem do cliente:', error);
+        console.error('Falha ao notificar equipe sobre mensagem do cliente:', safeError(error));
       }
     }
     return; // Não executar IA nem fluxo guiado durante o handoff.
@@ -459,12 +460,12 @@ bot.on('message:text', async (ctx) => {
   if (session.step === 'date') {
     const date = parseDate(text, businessRuntime);
     if (!date) return ctx.reply('Digite uma data como 25/10 ou use os botões abaixo.', { reply_markup: dateKeyboard() });
-    try { return await showSlots(ctx, date); } catch (error) { console.error(error); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
+    try { return await showSlots(ctx, date); } catch (error) { console.error(safeError(error)); return ctx.reply('Não consegui consultar a agenda agora. Tente novamente em instantes.'); }
   }
   await ctx.reply('Use /start para iniciar um novo agendamento, /humano para falar com a equipe ou /cancelar para sair.');
 });
 
-bot.catch((error) => console.error('Bot error:', error));
+bot.catch((error) => console.error('Bot error:', safeError(error)));
 
 if (process.env.POLLING === 'true') {
   bot.start({ onStart: () => console.log(`${businessRuntime.business.displayName} bot iniciado em modo polling.`) });
@@ -491,7 +492,7 @@ if (process.env.POLLING === 'true') {
       try {
         await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: webhookSecret });
         console.log(`Webhook registrado em ${baseUrl}${webhookPath}`);
-      } catch (error) { console.error('Falha ao registrar webhook:', error); }
+      } catch (error) { console.error('Falha ao registrar webhook:', safeError(error)); }
     } else {
       console.warn('PUBLIC_URL/RENDER_EXTERNAL_URL ausente; webhook não registrado.');
     }
