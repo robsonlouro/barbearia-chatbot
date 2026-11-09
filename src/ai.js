@@ -5,6 +5,7 @@ import { SERVICES } from './services.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { getSession, saveSession, clearSession } from './store.js';
+import { appendTurn, sanitizeHistory } from './conversation-history.js';
 
 const tools = [
   {
@@ -100,21 +101,24 @@ async function executeTool(name, args, { chatId, customerName, session, userText
 
 function systemPrompt(session) {
   const today = DateTime.now().setZone(config.timezone).toFormat('dd/LL/yyyy');
+  // O histórico já é enviado como mensagens; repeti-lo no estado duplicaria tokens.
+  const { history: _history, ...state } = session || {};
   return `Você é o atendente virtual de uma barbearia brasileira. Responda sempre em português do Brasil, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${config.timezone}.
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
 Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem por agendamentos anteriores, explique que essa consulta ainda não está disponível em vez de inventar uma resposta. Use /cancelar para cancelar.
 
-Estado atual da conversa: ${JSON.stringify(session)}`;
+Estado atual da conversa: ${JSON.stringify(state)}`;
 }
 
 export async function answerWithAI({ chatId, text, customerName, session }) {
   if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
   const client = new OpenAI({ apiKey: config.openaiApiKey });
+  const history = sanitizeHistory(session.history);
   const messages = [
     { role: 'system', content: systemPrompt(session) },
-    ...(session.history || []).slice(-10),
+    ...history,
     { role: 'user', content: text },
   ];
 
@@ -131,7 +135,7 @@ export async function answerWithAI({ chatId, text, customerName, session }) {
     messages.push(message);
     if (!message.tool_calls?.length) {
       const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
-      await saveSession(chatId, { ...(await getSession(chatId)), history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
+      await saveSession(chatId, { ...(await getSession(chatId)), history: appendTurn(history, { user: text, assistant: reply }), customerName });
       return reply;
     }
     for (const toolCall of message.tool_calls) {
