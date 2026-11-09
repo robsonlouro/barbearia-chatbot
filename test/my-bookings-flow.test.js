@@ -10,16 +10,19 @@ const events = [];
 const calendar = {
   createEvent(title, start, end, options) {
     const tags = {};
+    const id = `evt-${events.length}`;
     const event = {
       title, start, end, description: options.description,
-      getId: () => `evt-${events.length}`, getTitle: () => title,
+      getId: () => id, getTitle: () => title,
       getStartTime: () => start, getEndTime: () => end,
       setTag: (key, value) => { tags[key] = value; }, getTag: (key) => tags[key] ?? null,
+      deleteEvent: () => { events.splice(events.indexOf(event), 1); },
     };
     events.push(event);
     return event;
   },
   getEvents: (from, to) => events.filter((event) => event.start < to && event.end > from),
+  getEventById: (id) => events.find((event) => event.getId() === id) || null,
 };
 const script = { CalendarApp: { getDefaultCalendar: () => calendar, getCalendarById: () => calendar }, ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text) => ({ text, setMimeType() { return this; } }) } };
 vm.createContext(script);
@@ -59,4 +62,21 @@ test('a booking made for one customer is listed for them only, without exposing 
   assert.equal(ana[0].start.toMillis(), tomorrow.toMillis());
   assert.deepEqual(await listUpcomingBookings(telegramCustomerTag('333')), []);
   assert.ok(events.every((event) => !event.description.includes('111') && !event.description.includes('222')));
+});
+
+test("a customer cancels their own booking and cannot cancel another customer's booking", async () => {
+  const { cancelCustomerBooking, BookingCancellationError } = await import('../src/calendar.js');
+  const barba = SERVICES.find((service) => service.id === 'barba');
+  const day = DateTime.now().setZone('America/Sao_Paulo').plus({ days: 2 }).set({ hour: 15, minute: 0, second: 0, millisecond: 0 });
+  await createBooking({ service: barba, start: day, customerName: 'Caio', chatId: '444', customerTag: telegramCustomerTag('444') });
+  const [caio] = await listUpcomingBookings(telegramCustomerTag('444'));
+
+  await assert.rejects(cancelCustomerBooking(telegramCustomerTag('555'), caio.id), (error) => error instanceof BookingCancellationError && error.code === 'not_found');
+  assert.equal((await listUpcomingBookings(telegramCustomerTag('444'))).length, 1);
+
+  const cancelled = await cancelCustomerBooking(telegramCustomerTag('444'), caio.id);
+  assert.equal(cancelled.serviceName, 'Barba');
+  assert.equal(cancelled.start.toMillis(), day.toMillis());
+  assert.deepEqual(await listUpcomingBookings(telegramCustomerTag('444')), []);
+  await assert.rejects(cancelCustomerBooking(telegramCustomerTag('444'), caio.id), (error) => error.code === 'not_found');
 });

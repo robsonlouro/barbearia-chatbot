@@ -21,6 +21,7 @@ function doPost(e) {
     if (body.action === 'listBusyEvents') return listarEventos(body);
     if (body.action === 'createBooking') return criarAgendamento(body);
     if (body.action === 'listCustomerBookings') return listarAgendamentosDoCliente(body);
+    if (body.action === 'cancelCustomerBooking') return cancelarAgendamentoDoCliente(body);
     return resposta({ ok: false, error: 'unknown_action' });
   } catch (error) {
     return resposta({ ok: false, error: String(error && error.message ? error.message : error) });
@@ -77,6 +78,28 @@ function listarAgendamentosDoCliente(body) {
       };
     });
   return resposta({ ok: true, events: events });
+}
+
+// Só apaga o evento do próprio cliente e que ainda não começou.
+// Evento inexistente e evento de outra pessoa dão a mesma resposta.
+function cancelarAgendamentoDoCliente(body) {
+  const calendar = calendario();
+  if (!calendar) throw new Error('Calendário não encontrado');
+  const tag = String(body.customerTag || '');
+  if (!/^[0-9a-f]{64}$/.test(tag)) throw new Error('customerTag inválido');
+  const eventId = String(body.eventId || '');
+  if (!eventId) throw new Error('eventId inválido');
+  const event = calendar.getEventById(eventId);
+  if (!event || event.getTag('customerTag') !== tag) return resposta({ ok: false, error: 'not_found' });
+  if (event.getStartTime().getTime() <= Date.now()) return resposta({ ok: false, error: 'already_started' });
+  const cancelled = {
+    id: event.getId(),
+    start: event.getStartTime().toISOString(),
+    end: event.getEndTime().toISOString(),
+    serviceId: event.getTag('serviceId') || null,
+  };
+  event.deleteEvent();
+  return resposta({ ok: true, event: cancelled });
 }
 
 function testarAutorizacao() {

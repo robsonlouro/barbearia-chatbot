@@ -1,7 +1,7 @@
 import { google } from 'googleapis';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
-import { upsertAppointment } from './db.js';
+import { upsertAppointment, markAppointmentCancelled } from './db.js';
 import { SERVICES } from './services.js';
 
 function getCalendar() {
@@ -119,12 +119,57 @@ export async function listUpcomingBookings(customerTag, { days = 90 } = {}) {
     }));
   }
   return events
-    .map((event) => ({
-      id: event.id,
-      start: DateTime.fromISO(event.start, { zone: config.timezone }),
-      end: DateTime.fromISO(event.end, { zone: config.timezone }),
-      serviceName: SERVICES.find((service) => service.id === event.serviceId)?.name || 'Agendamento',
-    }))
+    .map(toCustomerBooking)
     .filter((booking) => booking.start.isValid && booking.end > now)
     .sort((a, b) => a.start.toMillis() - b.start.toMillis());
+}
+
+function toCustomerBooking(event) {
+  return {
+    id: event.id,
+    start: DateTime.fromISO(event.start, { zone: config.timezone }),
+    end: DateTime.fromISO(event.end, { zone: config.timezone }),
+    serviceName: SERVICES.find((service) => service.id === event.serviceId)?.name || 'Agendamento',
+  };
+}
+
+// not_found cobre tanto evento inexistente quanto evento de outra pessoa.
+export class BookingCancellationError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = 'BookingCancellationError';
+    this.code = code;
+  }
+}
+
+// Cancela um agendamento futuro do próprio cliente; a etiqueta é conferida na agenda.
+export async function cancelCustomerBooking(customerTag, eventId) {
+  if (!/^[0-9a-f]{64}$/.test(String(customerTag || ''))) throw new Error('A consulta de agendamentos não está configurada.');
+  if (!eventId) throw new BookingCancellationError('not_found');
+  let cancelled;
+  if (config.appsScriptUrl) {
+    try {
+      cancelled = (await appsScriptRequest({ action: 'cancelCustomerBooking', customerTag, eventId: String(eventId) })).event;
+    } catch (error) {
+      if (['not_found', 'already_started'].includes(error.message)) throw new BookingCancellationError(error.message);
+      throw error;
+    }
+  } else {
+    const calendar = getCalendar();
+    let event;
+    try {
+      event = (await calendar.events.get({ calendarId: config.calendarId, eventId: String(eventId) })).data;
+    } catch (error) {
+      if ([404, 410].includes(error?.code ?? error?.status)) throw new BookingCancellationError('not_found');
+      throw error;
+    }
+    if (event.status === 'cancelled' || event.extendedProperties?.private?.customerTag !== customerTag) throw new BookingCancellationError('not_found');
+    const start = event.start.dateTime || event.start.date;
+    if (DateTime.fromISO(start) <= DateTime.now()) throw new BookingCancellationError('already_started');
+    await calendar.events.delete({ calendarId: config.calendarId, eventId: event.id });
+    cancelled = { id: event.id, start, end: event.end.dateTime || event.end.date, serviceId: event.extendedProperties?.private?.serviceId };
+  }
+  // O registro no Supabase é auxiliar: a agenda já foi alterada, então uma falha aqui só é registrada.
+  await markAppointmentCancelled(cancelled.id).catch((error) => console.error('Falha ao marcar cancelamento no Supabase:', error?.message));
+  return toCustomerBooking(cancelled);
 }

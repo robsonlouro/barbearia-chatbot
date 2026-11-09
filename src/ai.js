@@ -60,12 +60,20 @@ const tools = [
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'oferecer_cancelamento',
+      description: 'Use quando a pessoa cliente quiser cancelar ou desmarcar um agendamento já marcado. Não cancela nada: o bot mostra os agendamentos com botões de cancelar logo após a sua resposta.',
+      parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    },
+  },
 ];
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
 function normalizeName(name) { return name || 'Cliente do Telegram'; }
 
-async function executeTool(name, args, { chatId, customerName, session, userText }) {
+async function executeTool(name, args, { chatId, customerName, session, userText, effects }) {
   if (name === 'consultar_horarios') {
     const service = serviceById(args.service_id);
     const date = parseDate(args.date);
@@ -122,6 +130,13 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     };
   }
 
+  if (name === 'oferecer_cancelamento') {
+    // O cancelamento em si só acontece pelo botão "Sim, cancelar", nunca pela IA.
+    if (!telegramCustomerTag(chatId)) return { ok: false, message: 'O cancelamento não está disponível agora. Peça para a pessoa falar com a barbearia.' };
+    effects.showCancelOptions = true;
+    return { ok: true, message: 'Logo após a sua resposta, o bot mostrará os agendamentos futuros com um botão de cancelar em cada um. Diga em uma frase curta para tocar no horário que quer desmarcar. Não diga que algo foi cancelado e não liste os horários.' };
+  }
+
   return { ok: false, message: 'Ferramenta desconhecida.' };
 }
 
@@ -133,12 +148,13 @@ function systemPrompt(session) {
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
-Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem pelos próprios agendamentos, use consultar_meus_agendamentos e mostre apenas os futuros; não invente agendamentos. Use /cancelar para cancelar.
+Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem pelos próprios agendamentos, use consultar_meus_agendamentos e mostre apenas os futuros; não invente agendamentos. Se a pessoa quiser cancelar ou desmarcar um horário já marcado, use oferecer_cancelamento; você nunca cancela sozinho e nunca diz que algo foi cancelado. Se ela só quiser desistir do agendamento em andamento, diga que nada foi marcado.
 
 Estado atual da conversa: ${JSON.stringify(state)}`;
 }
 
-export async function answerWithAI({ chatId, text, customerName, session }) {
+// effects recebe pedidos da IA para o canal (por exemplo, mostrar os botões de cancelar).
+export async function answerWithAI({ chatId, text, customerName, session, effects = {} }) {
   if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
   const client = new OpenAI({ apiKey: config.openaiApiKey });
   const history = sanitizeHistory(session.history);
@@ -169,7 +185,7 @@ export async function answerWithAI({ chatId, text, customerName, session }) {
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
       let result;
       try {
-        result = await executeTool(toolCall.function.name, args, { chatId, customerName, session, userText: text });
+        result = await executeTool(toolCall.function.name, args, { chatId, customerName, session, userText: text, effects });
       } catch (error) {
         // Consultas sem efeito externo viram resposta da ferramenta; a confirmação
         // continua propagando, porque a reserva pode ter sido criada antes da falha.
