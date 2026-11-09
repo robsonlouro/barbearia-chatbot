@@ -382,4 +382,9 @@ A agenda do Google usada pelo Apps Script tinha sido excluída, e o script respo
 
 **PR #4** (`fix/ai-tool-errors-main` → `main`), não mesclado: erros das ferramentas de consulta viram `ok: false` para o modelo, e erros que não vêm da API da OpenAI passam a ser registrados com `safeError`.
 
-**Pendências da pessoa usuária:** merge do PR #4; troca do `TELEGRAM_WEBHOOK_SECRET` e do `APP_SECRET` do Apps Script (expostos em log ou captura); recriar agendamentos futuros a partir de `appointments`; postflight no Supabase de desenvolvimento.
+**Pendências da pessoa usuária:** merge do PR #4; troca do `TELEGRAM_WEBHOOK_SECRET` e do `APP_SECRET` do Apps Script (expostos em log ou captura); postflight no Supabase de desenvolvimento.
+
+### Atualização de estado — postflight e produção sem Supabase (09/11/2026)
+
+- Postflight no `barbearia-chatbot-dev`: **16/17 ok**. O banco tem `channel_account_id text not null` em `conversation_sessions` (inclusive na PK) e em `business_action_approvals`, fora de qualquer migração versionada. O código atual falharia ao gravar nesse banco. **Decisão pendente:** recriar o desenvolvimento a partir do schema legado e das migrações, ou versionar a coluna. Detalhes: livro, seção 11.39.
+- **A produção não usa Supabase:** sem `SUPABASE_URL` no Render, as sessões ficam em disco efêmero e não há registro de agendamentos fora da agenda do Google. Os agendamentos da agenda excluída não são recuperáveis. Corrige a afirmação anterior de que estariam em `appointments`.
