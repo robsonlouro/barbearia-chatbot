@@ -398,3 +398,5 @@ O cliente respondeu "pode sim" em produção e precisou confirmar duas vezes. `s
 ### Atualização de estado — confirmação por botão (09/11/2026)
 
 Decisão aprovada: botões como forma principal de confirmar, lista como alternativa para texto digitado; classificadora por IA fica como evolução. `src/confirmation-buttons.js` e `src/index.js`: o resumo da IA e o do fluxo guiado mostram [Confirmar agendamento] [Escolher outro]; o botão carrega a chave da proposta, e resumos antigos não confirmam. 135 testes aprovados localmente. Detalhes: livro, seção 11.41. Backport para a `main` por PR próprio.
+
+**PR #6** (`feat/confirmation-buttons-main` → `main`), não mesclado: botões com chave da proposta para produção e revalidação da disponibilidade no handler "Confirmar", que a `main` não fazia. Após o merge, fazer o teste manual descrito no PR.
