@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
 import { createBookingService } from './booking-service.js';
-import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listCustomerBookings } from './calendar.js';
+import { customerTag as deriveCustomerTag } from './customer-tag.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
 import * as defaultSessionStore from './store.js';
@@ -15,6 +16,7 @@ const toolCapabilityByName = {
   consultar_horarios: 'availability.check',
   selecionar_horario: 'appointment.prepare',
   confirmar_agendamento: 'appointment.confirm',
+  consultar_meus_agendamentos: 'appointment.list',
 };
 
 function createTools(runtime) {
@@ -59,13 +61,21 @@ function createTools(runtime) {
       parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'consultar_meus_agendamentos',
+      description: 'Lista os agendamentos futuros da pessoa cliente desta conversa. Use quando ela perguntar pelos próprios agendamentos.',
+      parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    },
+  },
 ];
   return tools.filter((tool) => runtime.capabilities.includes(toolCapabilityByName[tool.function.name]));
 }
 
 function normalizeName(name) { return name || 'Cliente'; }
 
-async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, appointmentConfirmation, sessions, selectionPreparedThisTurn = false }) {
+async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, appointmentConfirmation, sessions, customerTag = null, selectionPreparedThisTurn = false }) {
   const { saveSession, clearSession } = sessions;
   const capability = toolCapabilityByName[name];
   if (!capability || !runtime.capabilities.includes(capability)) {
@@ -89,7 +99,13 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     const start = DateTime.fromISO(args.start, { zone: runtime.timezone });
     if (!service || !start.isValid) return { ok: false, message: 'Serviço ou horário inválidos.' };
     const date = start.startOf('day');
-    if (!(await bookingService.isSlotAvailable({ serviceId: service.id, start }))) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    if (!(await bookingService.isSlotAvailable({ serviceId: service.id, start }))) {
+      // Se o horário está ocupado pelo próprio cliente, diga isso em vez de "indisponível".
+      const own = customerTag ? await bookingService.listUpcomingBookings({ customerTag }).catch(() => []) : [];
+      const sameSlot = own.find((booking) => booking.start.toMillis() === start.toMillis());
+      if (sameSlot) return { ok: false, alreadyBookedByCustomer: true, message: `A pessoa cliente já tem ${sameSlot.serviceName} marcado neste horário (${formatDate(sameSlot.start, runtime)} às ${formatTime(sameSlot.start)}). Não marque de novo.` };
+      return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
+    }
     await saveSession(identity, { ...session, businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID() });
     return { ok: true, service: service.name, date: formatDate(start, runtime), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price, currency: runtime.business.currency };
   }
@@ -107,6 +123,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
         start,
         customerName: normalizeName(customerName),
         idempotencyKey: session.confirmationKey,
+        customerTag,
         onPending: ({ approvalId }) => saveSession(identity, {
           ...session,
           businessId: runtime.businessId,
@@ -146,6 +163,16 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     const confirmed = outcome.booking;
     await clearSession(identity);
     return { ok: true, service: confirmed.service.name, date: formatDate(confirmed.start, runtime), time: formatTime(confirmed.start), eventId: confirmed.booking.id };
+  }
+
+  if (name === 'consultar_meus_agendamentos') {
+    if (!customerTag) return { ok: false, message: 'A consulta de agendamentos não está disponível agora. Não invente agendamentos.' };
+    const bookings = await bookingService.listUpcomingBookings({ customerTag });
+    return {
+      ok: true,
+      bookings: bookings.map((booking) => ({ service: booking.serviceName, date: formatDate(booking.start, runtime), start: formatTime(booking.start), end: formatTime(booking.end) })),
+      message: bookings.length ? undefined : 'Nenhum agendamento futuro encontrado para esta pessoa.',
+    };
   }
 
   return { ok: false, message: 'Ferramenta desconhecida.' };
@@ -202,8 +229,10 @@ export async function answerWithAI({
       listBusyEvents: (day, context) => listBusyEvents(day, context),
       buildSlots: (day, duration, busyEvents, context) => buildSlots(day, duration, busyEvents, context),
       createBooking: (booking, context) => createBooking(booking, context),
+      listCustomerBookings: (query, context) => listCustomerBookings(query, context),
     },
   });
+  const customerTag = deriveCustomerTag(identity, config.customerTagSecret);
   const appointmentConfirmation = createAppointmentConfirmationService({
     runtime,
     bookingService,
@@ -242,7 +271,7 @@ export async function answerWithAI({
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, sessions, selectionPreparedThisTurn });
+      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, sessions, customerTag, selectionPreparedThisTurn });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       if (result.status === 'pending_approval') {
         const reply = 'Solicitei a aprovação da equipe para esse horário. O agendamento ainda não está confirmado; avisarei você quando houver uma decisão.';

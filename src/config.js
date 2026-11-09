@@ -25,4 +25,6 @@ export const config = {
   handoffAdminIds: (process.env.TELEGRAM_HANDOFF_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
   telegramApprovalAdminIds: (process.env.TELEGRAM_APPROVAL_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
   appsScriptIdempotencyEnabled: process.env.GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED === 'true',
+  // Chave do HMAC que liga eventos da agenda ao cliente; não pode mudar depois de usada.
+  customerTagSecret: process.env.CUSTOMER_TAG_SECRET || '',
 };

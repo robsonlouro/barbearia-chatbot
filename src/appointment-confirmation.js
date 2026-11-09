@@ -18,7 +18,7 @@ export function createAppointmentConfirmationService({
     throw new Error('Serviço de agendamento inválido: confirmBooking.');
   }
 
-  async function confirm({ identity: identityValue, serviceId, start, customerName, idempotencyKey, onPending }) {
+  async function confirm({ identity: identityValue, serviceId, start, customerName, idempotencyKey, customerTag = null, onPending }) {
     const identity = normalizeIdentity(identityValue);
     if (identity.businessId !== runtime.businessId) {
       throw new Error('A identidade pertence a outro negócio.');
@@ -31,13 +31,13 @@ export function createAppointmentConfirmationService({
     if (inFlight.has(lockKey)) return { status: 'in_progress' };
     inFlight.add(lockKey);
     try {
-      return await confirmOnce({ identity, service, start, customerName, idempotencyKey, onPending });
+      return await confirmOnce({ identity, service, start, customerName, idempotencyKey, customerTag, onPending });
     } finally {
       inFlight.delete(lockKey);
     }
   }
 
-  async function confirmOnce({ identity, service, start, customerName, idempotencyKey, onPending }) {
+  async function confirmOnce({ identity, service, start, customerName, idempotencyKey, customerTag, onPending }) {
     const needsStaffApproval = runtime.business.policies.staffApprovalCapabilities.includes('appointment.confirm');
     if (!needsStaffApproval) {
       const booking = await bookingService.confirmBooking({
@@ -45,6 +45,7 @@ export function createAppointmentConfirmationService({
         start,
         customerName: customerName || 'Cliente',
         chatId: identity.externalId,
+        customerTag,
         // Um adaptador que não honra a chave rejeitaria a reserva; nesse caso, não a envie.
         ...(calendarSupportsIdempotency && idempotencyKey ? { idempotencyKey } : {}),
       });

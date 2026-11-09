@@ -5,7 +5,8 @@ import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
 import { createBookingService } from './booking-service.js';
-import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listCustomerBookings } from './calendar.js';
+import { customerTag } from './customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 
@@ -31,8 +32,13 @@ const bookingService = createBookingService({
     listBusyEvents: (day, runtime) => listBusyEvents(day, runtime),
     buildSlots: (day, duration, busyEvents, runtime) => buildSlots(day, duration, busyEvents, runtime),
     createBooking: (booking, runtime) => createBooking(booking, runtime),
+    listCustomerBookings: (query, runtime) => listCustomerBookings(query, runtime),
   },
 });
+const customerTagFor = (identity) => customerTag(identity, config.customerTagSecret);
+if (!config.customerTagSecret) {
+  console.warn('CUSTOMER_TAG_SECRET ausente: agendamentos novos não serão listados em /meusagendamentos.');
+}
 const identityFor = (ctx) => businessIdentity(businessRuntime.businessId, 'telegram', ctx.chat.id);
 const serviceKeyboard = () => new InlineKeyboard(businessRuntime.services.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
@@ -99,6 +105,7 @@ const humanApprovalService = approvalInfrastructureReady
           customerName: payload.customerName || 'Cliente',
           chatId: context.identity.externalId,
           idempotencyKey: context.idempotencyKey,
+          customerTag: customerTagFor(context.identity),
         });
         return {
           bookingId: confirmed.booking.id,
@@ -147,6 +154,20 @@ async function welcome(ctx) {
 }
 
 bot.command('start', welcome);
+
+bot.command('meusagendamentos', async (ctx) => {
+  const tag = customerTagFor(identityFor(ctx));
+  if (!tag) return ctx.reply('A consulta de agendamentos ainda não está disponível.');
+  try {
+    const bookings = await bookingService.listUpcomingBookings({ customerTag: tag });
+    if (!bookings.length) return ctx.reply('Você não tem agendamentos futuros. Para marcar, digite /start.');
+    const lines = bookings.map((booking) => `• ${booking.serviceName} — ${formatDate(booking.start, businessRuntime)} às ${formatTime(booking.start)}`);
+    return ctx.reply(`Seus próximos agendamentos:\n\n${lines.join('\n')}`);
+  } catch (error) {
+    console.error('Falha ao listar agendamentos do cliente:', safeError(error));
+    return ctx.reply('Não consegui consultar seus agendamentos agora. Tente novamente em instantes.');
+  }
+});
 
 bot.command('humano', async (ctx) => {
   if (!adminListConfigured()) {
@@ -377,6 +398,7 @@ bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
       start,
       customerName: session.customerName || ctx.from.first_name,
       idempotencyKey: session.confirmationKey,
+      customerTag: customerTagFor(identity),
       onPending: ({ approvalId }) => saveSession(identity, {
         ...session,
         step: 'awaiting_staff',

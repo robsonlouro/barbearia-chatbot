@@ -871,3 +871,29 @@ Foram avaliadas três opções: (1) só a lista, que é frágil; (2) uma segunda
 **Validação local:** 135 testes aprovados, 0 falhas; o bot inicia em modo webhook com segredo válido.
 
 **Backport para a produção (PR #6).** Ao levar os botões para a `main`, apareceu uma lacuna antiga: o handler "Confirmar" do fluxo guiado da produção gravava na agenda **sem revalidar a disponibilidade**, enquanto o caminho por texto da IA revalidava. Ligar os botões à IA sem corrigir isso tornaria a confirmação por botão menos segura que a digitada. O PR #6 também revalida o horário imediatamente antes de gravar (se foi ocupado, mostra os horários livres do dia) e ignora um segundo toque enquanto o primeiro grava. Na branch de trabalho isso já era feito por `bookingService.confirmBooking` e pela trava de `appointment-confirmation`. O PR passou em 22 testes e o bot inicia; o handler do Telegram ainda depende de teste manual após o deploy.
+
+### 11.42 Meus agendamentos com a agenda como fonte da verdade
+
+**Decisão (aprovada):** a agenda do Google continua sendo a fonte da verdade dos agendamentos. Três opções foram avaliadas: (A) ler os agendamentos do cliente direto na agenda; (B) Supabase como fonte e agenda como cópia; (C) só Supabase. A pessoa usuária escolheu **A**. Em B, alterações feitas pelo barbeiro no Google Agenda não voltariam ao banco sem sincronização nos dois sentidos, e o cliente veria agendamentos já cancelados. Em C, o barbeiro perderia o app de agenda, e seria preciso construir um painel. O Supabase em produção continua útil para conversas e histórico, mas não como agenda.
+
+**Como identificar o cliente no evento.** Antes, a descrição do evento continha `Chat ID: <id>`. A pessoa usuária perguntou se isso era um problema de segurança. O Chat ID não é credencial, mas é dado pessoal (LGPD), fica visível para quem vê os detalhes da agenda e, se usado para busca, poderia ser copiado por quem edita a agenda para "atribuir" um evento a outra pessoa. A solução adotada:
+
+- `src/customer-tag.js`: `customerTag(identity, secret)` = HMAC-SHA256 de `businessId
+channel
+externalId` com `CUSTOMER_TAG_SECRET`. Sem a chave, não se deriva o ID nem se gera a etiqueta de outro cliente. Sem chave configurada, a função devolve `null` e a consulta fica desativada.
+- O evento recebe as **tags privadas** `customerTag` e `serviceId` (`CalendarEvent.setTag` no Apps Script, `extendedProperties.private` na API), que não aparecem na interface da agenda. A descrição passou a ser só "Agendamento criado pelo assistente virtual. Cliente: <nome>.".
+- A busca usa somente a tag. A agenda foi recriada em 09/11/2026 (seção 11.38), então não há eventos antigos que dependam da descrição.
+
+**Componentes:**
+
+- `apps-script/Code.gs`: grava as tags em `createBooking`; nova ação `listCustomerBookings` (valida tag de 64 hexadecimais e filtra `getEvents` por `getTag('customerTag')`).
+- `src/calendar.js`: `listCustomerBookings` nos dois caminhos; no Google API direto, usa `privateExtendedProperty: customerTag=<tag>`.
+- `src/booking-service.js`: `listUpcomingBookings` filtra eventos já terminados, ordena e resolve o nome do serviço pelo catálogo do negócio.
+- Nova capacidade `appointment.list` (`src/business-config.js` e configuração da barbearia), ferramenta `consultar_meus_agendamentos` em `src/ai.js` e comando `/meusagendamentos` em `src/index.js`. A instrução "essa consulta ainda não está disponível" foi substituída.
+- Ao escolher um horário ocupado **pelo próprio cliente**, a ferramenta responde que ele já tem aquele horário marcado, em vez de "indisponível". Era o segundo ponto relatado no teste de produção.
+
+**Operação:** `CUSTOMER_TAG_SECRET` precisa estar no Render **antes** do deploy e **não pode mudar** depois de usada; com outra chave, os eventos marcados deixam de aparecer para o cliente, embora continuem na agenda. O Apps Script precisa receber a nova versão do `Code.gs` e ser publicado como nova versão da implantação existente (seção 11.38).
+
+**Testes:** `test/customer-tag.test.js` (estabilidade, ausência do ID, variação por negócio, canal, contato e chave, desativação sem chave); `test/customer-bookings.test.js` (ordem, filtro de passados, nome do serviço, recusa sem tag ou sem adaptador, repasse da tag na reserva); `test/apps-script.test.js` executa o `Code.gs` real numa VM do Node com `CalendarApp` falso (tags gravadas, descrição sem Chat ID, listagem só dos eventos do cliente, ignorando bloqueios pessoais, recusa de tag malformada e de segredo errado).
+
+**Validação local:** 144 testes aprovados, 0 falhas; o bot inicia e avisa no log quando `CUSTOMER_TAG_SECRET` falta.

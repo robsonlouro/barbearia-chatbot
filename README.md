@@ -22,6 +22,12 @@ Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conver
 
 Em modo webhook (`POLLING=false`, padrão no Render), `TELEGRAM_WEBHOOK_SECRET` é obrigatório: pelo menos 24 caracteres entre letras, números, `_` e `-`. Sem ele, ou com o valor de exemplo, o bot não inicia, porque comandos administrativos confiam no remetente informado pela atualização. Gere um valor com `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Atualizações repetidas pelo Telegram são ignoradas pelo `update_id` dentro do mesmo processo.
 
+## Meus agendamentos
+
+O cliente consulta os próprios agendamentos futuros com `/meusagendamentos` ou perguntando na conversa. A agenda do Google é a fonte da verdade: o bot lê os eventos marcados com uma etiqueta do cliente, que fica nas propriedades privadas do evento e não aparece na agenda. A etiqueta é um HMAC de negócio + canal + contato com a chave `CUSTOMER_TAG_SECRET`; o ID do Telegram não é gravado no evento.
+
+Configure `CUSTOMER_TAG_SECRET` (24+ caracteres) **antes** de usar e não altere depois: eventos marcados com outra chave deixam de aparecer para o cliente, embora continuem na agenda. Com Apps Script, publique a versão de `apps-script/Code.gs` que contém a ação `listCustomerBookings`.
+
 ## Atendimento humano no Telegram
 
 Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes autorizados, separados por vírgula. Sem essa variável, o pedido de atendimento humano não será ativado. O atendente precisa iniciar uma conversa privada com o bot antes de receber notificações.

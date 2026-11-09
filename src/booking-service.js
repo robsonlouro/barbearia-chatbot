@@ -37,7 +37,7 @@ export function createBookingService({ runtime, calendar }) {
       .some((slot) => slot.toISO() === start.toISO());
   }
 
-  async function confirmBooking({ serviceId, start, customerName, chatId, idempotencyKey }) {
+  async function confirmBooking({ serviceId, start, customerName, chatId, idempotencyKey, customerTag = null }) {
     const service = findServiceById(serviceId);
     if (!service || !start?.isValid) {
       throw Object.assign(new Error('Serviço ou horário inválido.'), { safeToRetry: true });
@@ -59,9 +59,28 @@ export function createBookingService({ runtime, calendar }) {
     }
 
     // A calendar write can time out after succeeding, so its errors stay ambiguous.
-    const booking = await calendar.createBooking({ service, start, customerName, chatId, idempotencyKey }, runtime);
+    const booking = await calendar.createBooking({ service, start, customerName, chatId, idempotencyKey, customerTag }, runtime);
     return { booking, service, start };
   }
 
-  return Object.freeze({ findServiceById, validateBookingDate, getAvailableSlots, isSlotAvailable, confirmBooking });
+  // Agendamentos futuros do cliente, lidos da agenda (fonte da verdade) pela etiqueta.
+  async function listUpcomingBookings({ customerTag, days = 90 }) {
+    if (!customerTag) throw new Error('A consulta de agendamentos não está configurada.');
+    if (typeof calendar.listCustomerBookings !== 'function') {
+      throw new Error('O adaptador de calendário não lista agendamentos de clientes.');
+    }
+    const now = DateTime.now().setZone(runtime.timezone);
+    const bookings = await calendar.listCustomerBookings({ customerTag, from: now, to: now.plus({ days }) }, runtime);
+    return bookings
+      .filter((booking) => booking.start?.isValid && booking.end > now)
+      .sort((a, b) => a.start.toMillis() - b.start.toMillis())
+      .map((booking) => Object.freeze({
+        id: booking.id,
+        start: booking.start,
+        end: booking.end,
+        serviceName: findServiceById(booking.serviceId)?.name || 'Agendamento',
+      }));
+  }
+
+  return Object.freeze({ findServiceById, validateBookingDate, getAvailableSlots, isSlotAvailable, confirmBooking, listUpcomingBookings });
 }

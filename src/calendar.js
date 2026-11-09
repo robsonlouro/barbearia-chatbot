@@ -65,16 +65,21 @@ export function buildSlots(day, duration, busyEvents, runtime = defaultBusinessR
   return slots;
 }
 
-export async function createBooking({ service, start, customerName, chatId, idempotencyKey }, runtime = defaultBusinessRuntime) {
+// O ID do contato não vai para a agenda: a etiqueta HMAC liga o evento ao cliente.
+const bookingDescription = (customerName) => `Agendamento criado pelo assistente virtual. Cliente: ${customerName}.`;
+
+export async function createBooking({ service, start, customerName, chatId, idempotencyKey, customerTag = null }, runtime = defaultBusinessRuntime) {
   const end = start.plus({ minutes: service.duration });
   if (config.appsScriptUrl) {
     const booking = await appsScriptRequest({
       action: 'createBooking',
       ...(idempotencyKey ? { idempotencyKey } : {}),
       summary: `${service.name} — ${customerName}`,
-      description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
+      description: bookingDescription(customerName),
       start: start.toISO(),
       end: end.toISO(),
+      serviceId: service.id,
+      ...(customerTag ? { customerTag } : {}),
     });
     if (idempotencyKey && booking.idempotencyKey !== idempotencyKey) {
       throw new Error('O Apps Script não confirmou a chave idempotente da reserva.');
@@ -90,11 +95,49 @@ export async function createBooking({ service, start, customerName, chatId, idem
     idempotencyKey,
     requestBody: {
       summary: `${service.name} — ${customerName}`,
-      description: `Agendamento criado pelo bot Telegram. Cliente: ${customerName}. Chat ID: ${chatId}.`,
+      description: bookingDescription(customerName),
       start: { dateTime: start.toISO(), timeZone: runtime.timezone },
       end: { dateTime: end.toISO(), timeZone: runtime.timezone },
+      extendedProperties: { private: { serviceId: service.id, ...(customerTag ? { customerTag } : {}) } },
     },
   });
   await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: event.id, idempotencyKey });
   return { id: event.id, htmlLink: event.htmlLink };
+}
+
+// Eventos futuros de um cliente, encontrados pela etiqueta HMAC nas propriedades privadas.
+export async function listCustomerBookings({ customerTag, from, to }, runtime = defaultBusinessRuntime) {
+  if (!/^[0-9a-f]{64}$/.test(String(customerTag || ''))) throw new Error('customerTag inválido.');
+  const toBooking = (event) => ({
+    id: event.id,
+    start: DateTime.fromISO(event.start, { zone: runtime.timezone }),
+    end: DateTime.fromISO(event.end, { zone: runtime.timezone }),
+    serviceId: event.serviceId || null,
+  });
+  if (config.appsScriptUrl) {
+    const result = await appsScriptRequest({
+      action: 'listCustomerBookings',
+      customerTag,
+      timeMin: from.toUTC().toISO(),
+      timeMax: to.toUTC().toISO(),
+    });
+    return (result.events || []).map(toBooking);
+  }
+  const calendar = getCalendar();
+  const response = await calendar.events.list({
+    calendarId: config.calendarId,
+    timeMin: from.toUTC().toISO(),
+    timeMax: to.toUTC().toISO(),
+    singleEvents: true,
+    orderBy: 'startTime',
+    privateExtendedProperty: [`customerTag=${customerTag}`],
+  });
+  return (response.data.items || [])
+    .filter((event) => event.status !== 'cancelled')
+    .map((event) => toBooking({
+      id: event.id,
+      start: event.start.dateTime || event.start.date,
+      end: event.end.dateTime || event.end.date,
+      serviceId: event.extendedProperties?.private?.serviceId,
+    }));
 }
