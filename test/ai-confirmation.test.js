@@ -37,3 +37,25 @@ test('treats missing or non-text confirmations as invalid', async () => {
   assert.equal(isExplicitConfirmation(undefined), false);
   assert.equal(isExplicitConfirmation(null), false);
 });
+
+test('accepts confirmations with punctuation, emoji and courtesy words', () => {
+  for (const text of ['Sim!', 'sim, pode marcar', 'Ok, confirmo.', 'tá certo', 'sim por favor', 'pode marcar, obrigado 👍', 'S']) {
+    assert.equal(isExplicitConfirmation(text), true, text);
+  }
+});
+
+test('rejects messages that start with a confirmation but change or question it', () => {
+  for (const text of [
+    'sim mas prefiro às 15h',
+    'ok, mas quero outro serviço',
+    'pode ser às 17?',
+    'sim 17',
+    'confirmo amanhã às 10',
+    'por favor',
+    'obrigado',
+    'não',
+    'sim não',
+  ]) {
+    assert.equal(isExplicitConfirmation(text), false, text);
+  }
+});

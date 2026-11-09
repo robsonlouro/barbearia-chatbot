@@ -1,10 +1,13 @@
 import { DateTime } from 'luxon';
 import { defaultBusinessRuntime } from './business.js';
 
-export function parseDate(text, runtime = defaultBusinessRuntime) {
+// Data sem ano que j\u00e1 passou h\u00e1 mais que isso \u00e9 lida como do pr\u00f3ximo ano.
+const ROLLOVER_AFTER_MONTHS = 6;
+
+export function parseDate(text, runtime = defaultBusinessRuntime, { now: currentTime = DateTime.now() } = {}) {
   const value = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const timezone = runtime.timezone;
-  const now = DateTime.now().setZone(timezone).startOf('day');
+  const now = currentTime.setZone(timezone).startOf('day');
   if (value === 'hoje') return now;
   if (value === 'amanha') return now.plus({ days: 1 });
 
@@ -25,7 +28,16 @@ export function parseDate(text, runtime = defaultBusinessRuntime) {
   if (!match) return null;
   let year = match[3] ? Number(match[3]) : now.year;
   if (year < 100) year += 2000;
-  const result = DateTime.fromObject({ year, month: Number(match[2]), day: Number(match[1]) }, { zone: timezone });
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const result = DateTime.fromObject({ year, month, day }, { zone: timezone });
+  // Em dezembro, "05/01" é o próximo janeiro; 29/02 sem ano pode existir só no ano
+  // seguinte. Uma data recém-passada continua no passado para o cliente receber
+  // "Essa data já passou" em vez de ir silenciosamente para outro ano.
+  if (!match[3] && (!result.isValid || result < now.minus({ months: ROLLOVER_AFTER_MONTHS }))) {
+    const nextYear = DateTime.fromObject({ year: year + 1, month, day }, { zone: timezone });
+    if (nextYear.isValid) return nextYear.startOf('day');
+  }
   return result.isValid ? result.startOf('day') : null;
 }
 
