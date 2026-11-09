@@ -733,3 +733,28 @@ Para testar o loop sem rede, `answerWithAI` aceita `modelClient` e `sessionStore
 2. **Segredo do webhook falha aberto:** sem `TELEGRAM_WEBHOOK_SECRET`, ou com o valor de exemplo, atualizações forjadas podem se passar por um administrador em `/aprovar` e `/responder`. Proposta: em modo webhook, recusar inicialização sem segredo real.
 3. **Confirmação por prefixo:** `isExplicitConfirmation` aceita “sim mas prefiro às 15h”. Proposta: exigir que a mensagem inteira seja a confirmação.
 4. **Data sem ano na virada do ano:** “05/01” digitado em dezembro é interpretado como data passada. Proposta: usar o próximo ano quando a data sem ano já passou.
+
+### 11.33 Webhook seguro e confirmação sem duplicidade
+
+Esta etapa trata três riscos registrados na revisão da seção 11.32.
+
+**1. Segredo do webhook obrigatório (implementado).** Comandos como `/aprovar` e `/responder` confiam no `from.id` que vem dentro da atualização. Se o segredo do webhook estiver vazio, qualquer pessoa que descubra a URL pode enviar uma atualização forjada com o ID de um administrador. Antes, a verificação era ignorada quando `TELEGRAM_WEBHOOK_SECRET` faltava, e o `.env.example` sugeria um valor público. Agora `src/webhook-security.js` valida o segredo na inicialização: em modo webhook, o bot não sobe sem valor, com o valor de exemplo, com caracteres fora do formato aceito pelo Telegram ou com menos de 24 caracteres. A comparação passou a ser feita pelo próprio grammY (`secretToken`), em tempo constante.
+
+**2. Timeout sem reentrega (implementado).** O `webhookCallback` do grammY espera 10 s por padrão e, com `onTimeout: 'throw'`, encerra a requisição com erro. O Telegram entende isso como falha e reenvia a atualização, enquanto o primeiro processamento continua rodando. Um turno de IA com várias consultas à OpenAI e à agenda pode passar desse tempo. Com `onTimeout: 'return'`, o servidor responde 200 ao atingir o limite e o handler termina em segundo plano. Como segunda proteção, `ignoreRepeatedUpdates` descarta `update_id` já vistos, guardando os 1.000 mais recentes em memória.
+
+**3. Confirmação direta idempotente (implementado).** Antes, só o caminho com aprovação humana passava chave idempotente à agenda. No caminho direto, dois toques em “Confirmar”, ou duas mensagens “sim”, podiam criar dois eventos. Agora:
+
+- cada resumo apresentado (botão de horário ou ferramenta `selecionar_horario`) gera um `confirmationKey` (UUID) salvo na sessão; repetições da mesma confirmação reutilizam a chave, e uma nova proposta gera outra;
+- `src/appointment-confirmation.js` repassa a chave a `bookingService.confirmBooking`. No Google Calendar, a chave vira um ID de evento determinístico (seção 11.26): a segunda inserção recebe conflito e reaproveita o evento existente; no Supabase, o registro usa `upsert` por negócio + chave;
+- a chave só é enviada quando a agenda a honra (`calendarSupportsIdempotency`). O Apps Script atual não implementa idempotência, e o adaptador rejeita uma resposta sem eco da chave; por isso, nesse caminho a chave não é enviada;
+- uma trava por conversa dentro do processo faz uma segunda confirmação simultânea da mesma conversa retornar `in_progress`, sem executar. A trava também protege o caminho do Apps Script e é liberada mesmo quando a reserva falha.
+
+**Trade-offs e limites.** A deduplicação de `update_id` e a trava de confirmação vivem na memória de um processo: não cobrem reinício nem múltiplas instâncias. Para isso, seria preciso guardar os IDs e a trava no banco, o que fica como evolução. Com o Apps Script sem idempotência, a proteção contra duplicidade entre processos continua dependendo dessa atualização pendente do script. O mínimo de 24 caracteres pode impedir o deploy se o segredo configurado no Render for mais curto. Isso é intencional, mas precisa ser conferido antes do deploy.
+
+`test/webhook-security.test.js` valida o segredo e a deduplicação e executa o handler real do grammY num servidor HTTP local, sem rede externa: segredo errado recebe 401 sem executar handlers; um handler lento recebe 200 antes de terminar e conclui depois; uma reentrega executa o handler uma única vez. Com `onTimeout: 'throw'` recolocado temporariamente, o teste do timeout falha com `Request timed out after 50 ms`. Em `test/appointment-confirmation.test.js`, três casos novos cobrem a chave enviada somente quando suportada, a recusa de confirmação simultânea da mesma conversa (sem bloquear outra conversa) e a liberação da trava após falha. Também foi verificado manualmente que `node src/index.js` em modo webhook não inicia sem segredo nem com o valor de exemplo, e inicia com um segredo aleatório de 64 caracteres.
+
+**Validação local:** 117 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Conferir o CI do commit publicado.
+
+**Pré-requisitos de deploy acrescentados:** `TELEGRAM_WEBHOOK_SECRET` com 24 ou mais caracteres válidos no Render; para o `upsert` por chave no Supabase, a migração `202610240003_appointment_idempotency.sql` aplicada antes do deploy, como já previsto.
+
+**Ainda pendente da revisão:** confirmação aceita por prefixo (“sim mas…”) e data sem ano interpretada no passado na virada do ano.

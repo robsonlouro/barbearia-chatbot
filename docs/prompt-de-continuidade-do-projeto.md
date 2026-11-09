@@ -330,3 +330,17 @@ A `main`, que representa o bot em produção, tinha o mesmo bug de histórico. C
 O hotfix inclui `src/conversation-history.js` idêntico ao desta branch, ajustes mínimos em `src/ai.js`, script `npm test` e `test/conversation-history.test.js`. Na simulação com OpenAI falsa contra o `ai.js` da `main`, foram 40/40 falhas antes e 0/40 depois; 4 testes passaram localmente. A `main` não tem workflow de CI, então o PR #2 não executa checks. Não houve teste com OpenAI/Telegram reais.
 
 **Ao mesclar esta branch na `main` no futuro:** `src/conversation-history.js` não deve conflitar; em `src/ai.js` e `package.json`, manter a versão desta branch.
+
+### Atualização de estado — webhook seguro e confirmação sem duplicidade (09/11/2026)
+
+Implementado nesta branch (detalhes no livro, seção 11.33):
+
+- `src/webhook-security.js`: em modo webhook, o bot não inicia sem `TELEGRAM_WEBHOOK_SECRET` válido (24+ caracteres, formato do Telegram, diferente do exemplo); a verificação do segredo é feita pelo grammY; `onTimeout: 'return'` evita reentrega após 10 s; `update_id` repetidos são ignorados por processo.
+- Confirmação direta: cada resumo gera `confirmationKey` na sessão, repassada como chave idempotente quando a agenda a suporta (Google ou Apps Script certificado). Uma trava por conversa no processo devolve `in_progress` para confirmações simultâneas, nos fluxos guiado e de IA.
+- `.env.example` e README documentam o segredo obrigatório.
+
+**Validação local:** 117 testes aprovados, 0 falhas; handler real do grammY testado em servidor HTTP local; inicialização verificada sem segredo, com o valor de exemplo e com segredo válido. Conferir o CI do commit publicado. Nenhuma migração aplicada; PR #1 continua draft.
+
+**Antes de qualquer deploy desta branch:** conferir no Render que `TELEGRAM_WEBHOOK_SECRET` tem 24+ caracteres válidos, ou o bot não sobe. Deduplicação e trava são por processo; o Apps Script continua sem idempotência.
+
+**Ainda pendente da revisão:** confirmação por prefixo (“sim mas…”) e data sem ano na virada do ano. O postflight do Supabase de desenvolvimento continua pendente. O PR #2 (hotfix do histórico para `main`) segue aberto, aguardando decisão de merge.
