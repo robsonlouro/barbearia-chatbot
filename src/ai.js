@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { DateTime } from 'luxon';
+import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { SERVICES } from './services.js';
 import { isExplicitConfirmation } from './confirmation.js';
@@ -77,7 +78,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const busy = await listBusyEvents(date);
     const validSlots = buildSlots(date, service.duration, busy).map((slot) => slot.toISO());
     if (!validSlots.includes(start.toISO())) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
-    await saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
+    await saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID() });
     return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
   }
 
@@ -105,7 +106,7 @@ function systemPrompt(session) {
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
-Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem por agendamentos anteriores, explique que essa consulta ainda não está disponível em vez de inventar uma resposta. Use /cancelar para cancelar.
+Conduza o cliente até o agendamento. Se faltar serviço, pergunte qual serviço. Se faltar data, pergunte o dia. Entenda hoje, amanhã, segunda, terça-feira e outras expressões de dia da semana; quando a expressão for ambígua, peça a data exata. Quando tiver serviço e data, use consultar_horarios antes de falar sobre disponibilidade. Se o cliente informar um horário, use selecionar_horario. Depois de selecionar, mostre o resumo e peça confirmação explícita. Nunca chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Só use confirmar_agendamento em um turno posterior em que o texto do cliente seja claramente afirmativo, como sim, confirmo ou pode marcar; números de horário como 17 ou 15:43 nunca são confirmação. Nunca diga que não há horários, que a barbearia está fechada ou que um agendamento foi feito sem receber esse resultado de uma ferramenta. Não avance para o próximo serviço antes de confirmar o serviço atual. Se o cliente pedir serviços em dias diferentes, trate cada serviço como um agendamento separado, começando pelo primeiro, e deixe claro que nada foi confirmado ainda. Se perguntarem por agendamentos anteriores, explique que essa consulta ainda não está disponível em vez de inventar uma resposta. Use /cancelar para cancelar.
 
 Estado atual da conversa: ${JSON.stringify(state)}`;
 }

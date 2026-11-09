@@ -1,5 +1,6 @@
 import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { SERVICES, findService } from './services.js';
@@ -8,6 +9,10 @@ import { parseDate, formatDate, formatTime } from './date.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { answerWithAI } from './ai.js';
 import { safeError } from './log-safety.js';
+import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
+
+// Um segundo toque em "Confirmar" enquanto o primeiro grava não cria outro evento.
+const confirmingChats = new Set();
 
 const bot = new Bot(config.telegramToken);
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
@@ -57,8 +62,10 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   const service = SERVICES.find((item) => item.id === session.serviceId);
   const start = DateTime.fromISO(ctx.match[1], { zone: config.timezone });
   if (!service || !start.isValid) return welcome(ctx);
-  session.step = 'confirm'; session.start = start.toISO(); await saveSession(ctx.chat.id, session);
-  const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
+  // Cada resumo apresentado ganha uma chave; o botão só confirma esta proposta.
+  session.step = 'confirm'; session.start = start.toISO(); session.confirmationKey = randomUUID();
+  await saveSession(ctx.chat.id, session);
+  const keyboard = confirmationKeyboard(session.confirmationKey);
   await ctx.answerCallbackQuery();
   await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: R$ ${service.price.toFixed(2).replace('.', ',')}`, { parse_mode: 'Markdown', reply_markup: keyboard });
 });
@@ -69,11 +76,30 @@ bot.callbackQuery('confirm:no', async (ctx) => {
   await showSlots(ctx, DateTime.fromISO(session.date, { zone: config.timezone }));
 });
 
-bot.callbackQuery('confirm:yes', async (ctx) => {
+bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
   const session = await getSession(ctx.chat.id);
-  const service = SERVICES.find((item) => item.id === session.serviceId);
+  // Um botão de um resumo antigo não confirma a proposta atual.
+  if (!isCurrentProposal(session, ctx.match[1])) {
+    await ctx.answerCallbackQuery({ text: 'Este resumo não vale mais.' });
+    return ctx.reply('Esse resumo não vale mais. Escolha o horário de novo ou continue pela conversa.');
+  }
+  if (confirmingChats.has(ctx.chat.id)) return ctx.answerCallbackQuery({ text: 'Já estou confirmando este agendamento.' });
+  const proposal = pendingProposal(session);
+  const service = SERVICES.find((item) => item.id === proposal.serviceId);
+  confirmingChats.add(ctx.chat.id);
   try {
-    const start = DateTime.fromISO(session.start, { zone: config.timezone });
+    const start = DateTime.fromISO(proposal.start, { zone: config.timezone });
+    if (!service || !start.isValid) {
+      await ctx.answerCallbackQuery();
+      return ctx.reply('Não consegui validar esse agendamento. Inicie novamente com /start.');
+    }
+    // Revalida a disponibilidade imediatamente antes de gravar, como no caminho por texto.
+    const day = start.startOf('day');
+    const stillAvailable = buildSlots(day, service.duration, await listBusyEvents(day)).some((slot) => slot.toISO() === start.toISO());
+    if (!stillAvailable) {
+      await ctx.answerCallbackQuery({ text: 'Esse horário acabou de ser ocupado.' });
+      return showSlots(ctx, day);
+    }
     await createBooking({ service, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
     await clearSession(ctx.chat.id);
     await ctx.answerCallbackQuery();
@@ -82,6 +108,8 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
     console.error(safeError(error));
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
     await ctx.reply('Tive um problema ao gravar na agenda. Verifique a configuração do Google Calendar e tente novamente.');
+  } finally {
+    confirmingChats.delete(ctx.chat.id);
   }
 });
 
@@ -96,7 +124,9 @@ bot.on('message:text', async (ctx) => {
         customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' '),
         session,
       });
-      return ctx.reply(reply);
+      // Proposta preparada pela IA: o cliente pode tocar no botão ou responder por texto.
+      const proposal = pendingProposal(await getSession(ctx.chat.id));
+      return ctx.reply(reply, proposal ? { reply_markup: confirmationKeyboard(proposal.confirmationKey) } : undefined);
     } catch (error) {
       // Erros da API da OpenAI têm status; mantenha só campos sem dados da conta.
       if (error?.status) console.error('OpenAI error:', { status: error.status, code: error?.code, type: error?.type });
