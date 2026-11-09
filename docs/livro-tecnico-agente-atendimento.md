@@ -701,3 +701,35 @@ Em 25/10/2026, foi criado o schema legado mínimo no projeto Supabase separado `
 As três migrações foram executadas em uma consulta limpa e retornaram `Success. No rows returned`: `202610240001_business_scope.sql` adicionou o escopo de negócio/canal e atualizou a exclusão de sobreposição; `202610240002_action_approvals.sql` criou a tabela de aprovações, índice de pendências e RLS; `202610240003_appointment_idempotency.sql` criou `appointments.idempotency_key` e seu índice único por negócio/chave.
 
 A execução ocorreu somente no projeto de desenvolvimento; o ambiente atual do bot não foi alterado. O postflight estrutural ainda não foi concluído/observado porque a sessão autenticada do Supabase expirou e o navegador retornou `OAuth state has expired`. O próximo passo é reabrir o projeto, executar a consulta de verificação de colunas, constraints, índices, RLS e contagens finais, e registrar o resultado sem reaplicar migrações.
+
+### 11.32 Histórico da conversa da IA sem mensagens técnicas
+
+Uma revisão de código em 09/11/2026 encontrou uma falha no motor de conversa. `src/ai.js` gravava como histórico as últimas mensagens do turno, incluindo o prompt de sistema, chamadas de ferramenta (`tool_calls`) e resultados de ferramenta (`role: tool`). No turno seguinte, o histórico era cortado numa posição arbitrária. Quando o corte separava uma chamada do seu resultado, a requisição ficava com uma mensagem `tool` órfã, e a API de chat recusa esse formato com erro 400.
+
+O erro era capturado em `src/index.js` e o cliente recebia “Tive uma instabilidade momentânea”. Como o histórico inválido continuava salvo, **todas as mensagens seguintes falhavam** até `/start` ou `/cancelar` limparem a sessão. Uma simulação com um modelo falso que aplica as mesmas regras da API quebrou em 40 de 40 sequências aleatórias de conversa, geralmente no terceiro turno. Havia também dois desperdícios de tokens: cada resposta era gravada duas vezes, e o prompt de sistema repetia o histórico inteiro dentro de “Estado atual da conversa”.
+
+**Decisão (implementada):** o histórico persistido passa a guardar somente o diálogo em linguagem natural, ou seja, mensagens `user` e `assistant` com texto. `src/conversation-history.js` concentra essa regra:
+
+```js
+sanitizeHistory(history);                               // filtra, limita a 12 mensagens e começa pelo cliente
+appendTurn(history, { user: text, assistant: reply });  // acrescenta um turno completo
+```
+
+Chamadas e resultados de ferramentas continuam existindo dentro do turno, onde o modelo precisa deles, mas não são persistidos. O que precisa sobreviver ao turno já fica no estado estruturado da sessão (`availableSlots`, `pendingStart`, `serviceId`), que o prompt de sistema continua enviando. Isso segue o princípio do capítulo 11.3: o estado estruturado é a fonte confiável; o histórico só dá contexto. O prompt de sistema deixou de incluir o campo `history` do estado.
+
+A leitura também passa por `sanitizeHistory`. Assim, sessões já gravadas no formato antigo, inclusive as que estão travadas, são corrigidas automaticamente no próximo turno, sem migração.
+
+**Trade-off:** o modelo não vê mais os resultados brutos de ferramentas de turnos anteriores. Se uma informação desses resultados for necessária depois, ela deve ser gravada explicitamente no estado da sessão, e não recuperada do histórico.
+
+Para testar o loop sem rede, `answerWithAI` aceita `modelClient` e `sessionStore` opcionais. Em produção, os valores padrão continuam sendo o SDK OpenAI e `src/store.js`; o comportamento de `src/index.js` não muda. Isso também é um primeiro passo para a porta de modelo do capítulo 11.5, mas ainda não a implementa.
+
+`test/conversation-history.test.js` cobre limpeza de histórico legado, limite, início pelo cliente e entrada malformada. `test/ai-history.test.js` executa o loop real de `answerWithAI` com modelo e sessões em memória: 15 turnos com 0 a 3 rodadas de ferramenta, recuperação de sessão corrompida e ausência do histórico no prompt de sistema. O modelo falso valida a sequência com as mesmas regras da API. Com a lógica antiga recolocada temporariamente, os dois primeiros testes falham com “mensagem tool sem tool_calls correspondente”; com a correção, passam.
+
+**Validação local:** `node --check src/index.js` aprovado; `npm test` com 109 testes aprovados e nenhum falho (Node 22). O resultado do CI deve ser conferido no commit publicado.
+
+**Outros riscos encontrados na mesma revisão (propostas, ainda não implementadas):**
+
+1. **Timeout do webhook:** `webhookCallback` do grammY desiste após 10 s por padrão e o Telegram reenvia a atualização enquanto o primeiro processamento continua. Turnos de IA podem passar desse tempo. A confirmação direta (sem aprovação humana) não usa chave idempotente. Proposta: responder rápido ao Telegram, deduplicar por `update_id` e passar `idempotencyKey` também na confirmação direta.
+2. **Segredo do webhook falha aberto:** sem `TELEGRAM_WEBHOOK_SECRET`, ou com o valor de exemplo, atualizações forjadas podem se passar por um administrador em `/aprovar` e `/responder`. Proposta: em modo webhook, recusar inicialização sem segredo real.
+3. **Confirmação por prefixo:** `isExplicitConfirmation` aceita “sim mas prefiro às 15h”. Proposta: exigir que a mensagem inteira seja a confirmação.
+4. **Data sem ano na virada do ano:** “05/01” digitado em dezembro é interpretado como data passada. Proposta: usar o próximo ano quando a data sem ano já passou.

@@ -2,7 +2,7 @@
 
 Copie o conteúdo de **“Instrução para a próxima sessão”** abaixo ao iniciar uma sessão com qualquer assistente de IA. O texto não depende de um modelo, fornecedor, interface ou servidor específico. Consulte o estado atual do repositório antes de confiar nos detalhes datados desta página.
 
-**Atualizado em:** 24 de outubro de 2026  
+**Atualizado em:** 9 de novembro de 2026  
 **Repositório:** `robsonlouro/barbearia-chatbot`  
 **Branch de trabalho:** `refactor/channel-aware-sessions`  
 **PR:** #1, aberto como draft; não mesclado  
@@ -307,3 +307,18 @@ As três migrações foram executadas em uma consulta limpa e retornaram `Succes
 3. `202610240003_appointment_idempotency.sql`: criou `appointments.idempotency_key` e o índice único por negócio/chave.
 
 O ambiente atual do bot não foi tocado. O postflight estrutural ainda não foi observado porque a sessão autenticada do Supabase expirou e o navegador retornou `OAuth state has expired`. Não declarar o postflight como concluído sem reabrir o projeto e executar a consulta de verificação. Próximo passo: autenticar novamente, executar somente o postflight e registrar o resultado.
+
+### Atualização de estado — histórico da conversa da IA (09/11/2026)
+
+Uma revisão de código encontrou e corrigiu uma falha no motor de conversa. O histórico salvo em `src/ai.js` incluía prompt de sistema, chamadas e resultados de ferramentas. O corte desse histórico podia deixar uma mensagem `tool` órfã, que a API de chat rejeita com erro 400. Depois disso, a IA falhava em toda mensagem daquele cliente até `/start` ou `/cancelar`. Em simulação, 40 de 40 sequências aleatórias de conversa quebraram.
+
+- `src/conversation-history.js` (`sanitizeHistory`, `appendTurn`) persiste somente mensagens `user`/`assistant` com texto, limitadas a 12 e começando pelo cliente. Sessões antigas são limpas na leitura, sem migração.
+- O prompt de sistema não repete mais o histórico dentro do estado da sessão.
+- `answerWithAI` aceita `modelClient` e `sessionStore` opcionais para testes; produção continua com SDK OpenAI e `src/store.js`.
+- Detalhes, trade-off e validação: livro técnico, seção 11.32.
+
+**Validação local:** 109 testes aprovados, 0 falhas; `node --check src/index.js` aprovado. Os novos testes falham com a lógica antiga recolocada. Conferir o CI do commit publicado. Nenhuma migração aplicada; PR #1 continua draft.
+
+**Riscos identificados na revisão, ainda não implementados (ver livro 11.32):** timeout de 10 s do webhook com reentrega pelo Telegram e confirmação direta sem chave idempotente; segredo do webhook que falha aberto, permitindo forjar comandos de administrador; confirmação aceita por prefixo (“sim mas…”); data sem ano interpretada no passado na virada do ano.
+
+**Próximos passos sugeridos:** (1) concluir o postflight pendente no Supabase de desenvolvimento; (2) tratar timeout/deduplicação do webhook e segredo obrigatório; (3) endurecer a regra de confirmação e a data sem ano. A ordem pode mudar por decisão da pessoa usuária.

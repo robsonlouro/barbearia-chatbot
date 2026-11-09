@@ -7,8 +7,8 @@ import { defaultBusinessRuntime } from './business.js';
 import { createBookingService } from './booking-service.js';
 import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-
-import { getSession, saveSession, clearSession } from './store.js';
+import { appendTurn, sanitizeHistory } from './conversation-history.js';
+import * as defaultSessionStore from './store.js';
 
 const toolCapabilityByName = {
   consultar_horarios: 'availability.check',
@@ -64,7 +64,8 @@ function createTools(runtime) {
 
 function normalizeName(name) { return name || 'Cliente'; }
 
-async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, appointmentConfirmation, selectionPreparedThisTurn = false }) {
+async function executeTool(name, args, { identity, customerName, session, userText, runtime, bookingService, appointmentConfirmation, sessions, selectionPreparedThisTurn = false }) {
+  const { saveSession, clearSession } = sessions;
   const capability = toolCapabilityByName[name];
   if (!capability || !runtime.capabilities.includes(capability)) {
     return { ok: false, message: 'Esta capacidade não está habilitada para este negócio.' };
@@ -125,15 +126,6 @@ async function executeTool(name, args, { identity, customerName, session, userTe
       return { ok: false, message: 'Não foi possível avisar a equipe. O agendamento ainda não foi confirmado.' };
     }
     if (outcome.status === 'pending') {
-      const reply = 'A solicitação aguarda aprovação da equipe. O agendamento ainda não está confirmado.';
-      const latestSession = await getSession(identity);
-      await saveSession(identity, {
-        ...latestSession,
-        businessId: runtime.businessId,
-        configVersion: runtime.configVersion,
-        history: [...(latestSession.history || []), { role: 'assistant', content: reply }].slice(-12),
-        customerName,
-      });
       return {
         ok: true,
         status: 'pending_approval',
@@ -156,6 +148,8 @@ async function executeTool(name, args, { identity, customerName, session, userTe
 function systemPrompt(session, runtime) {
   const business = runtime.business;
   const today = DateTime.now().setZone(runtime.timezone).toFormat('dd/LL/yyyy');
+  // O histórico já é enviado como mensagens; repeti-lo no estado duplicaria tokens.
+  const { history: _history, ...state } = session || {};
   const instructions = business.assistant.instructions.map((instruction) => `- ${instruction}`).join('\n');
   const catalog = business.catalog.services
     .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${runtime.formatCurrency(service.price)})`)
@@ -170,11 +164,33 @@ ${instructions}
 
 Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Se a política exigir aprovação humana, informe que a solicitação aguarda a equipe e nunca diga que o agendamento está confirmado antes do resultado aprovado. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Use somente as capacidades disponíveis para esta conversa.
 
-Estado atual da conversa: ${JSON.stringify(session)}`;
+Estado atual da conversa: ${JSON.stringify(state)}`;
 }
-export async function answerWithAI({ identity, text, customerName, session, businessRuntime = defaultBusinessRuntime, humanApprovalService = null }) {
-  if (!config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
+export async function answerWithAI({
+  identity,
+  text,
+  customerName,
+  session,
+  businessRuntime = defaultBusinessRuntime,
+  humanApprovalService = null,
+  modelClient = null,
+  sessionStore = defaultSessionStore,
+}) {
+  if (!modelClient && !config.openaiApiKey) throw new Error('OPENAI_API_KEY não configurada.');
   const runtime = businessRuntime;
+  const sessions = sessionStore;
+  const history = sanitizeHistory(session.history);
+
+  async function saveTurn(reply) {
+    const latest = await sessions.getSession(identity);
+    await sessions.saveSession(identity, {
+      ...latest,
+      businessId: runtime.businessId,
+      configVersion: runtime.configVersion,
+      history: appendTurn(history, { user: text, assistant: reply }),
+      customerName,
+    });
+  }
   const bookingService = createBookingService({
     runtime,
     calendar: {
@@ -190,10 +206,10 @@ export async function answerWithAI({ identity, text, customerName, session, busi
     approvalAvailable: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
   });
   const tools = createTools(runtime);
-  const client = new OpenAI({ apiKey: config.openaiApiKey });
+  const client = modelClient || new OpenAI({ apiKey: config.openaiApiKey });
   const messages = [
     { role: 'system', content: systemPrompt(session, runtime) },
-    ...(session.history || []).slice(-10),
+    ...history,
     { role: 'user', content: text },
   ];
 
@@ -211,7 +227,7 @@ export async function answerWithAI({ identity, text, customerName, session, busi
     messages.push(message);
     if (!message.tool_calls?.length) {
       const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
-      await saveSession(identity, { ...(await getSession(identity)), businessId: runtime.businessId, configVersion: runtime.configVersion, history: [...messages.slice(-12), { role: 'assistant', content: reply }], customerName });
+      await saveTurn(reply);
       return reply;
     }
     if (message.tool_calls.some((call) => call.function.name === 'selecionar_horario')) {
@@ -220,10 +236,12 @@ export async function answerWithAI({ identity, text, customerName, session, busi
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, selectionPreparedThisTurn });
+      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, sessions, selectionPreparedThisTurn });
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       if (result.status === 'pending_approval') {
-        return 'Solicitei a aprovação da equipe para esse horário. O agendamento ainda não está confirmado; avisarei você quando houver uma decisão.';
+        const reply = 'Solicitei a aprovação da equipe para esse horário. O agendamento ainda não está confirmado; avisarei você quando houver uma decisão.';
+        await saveTurn(reply);
+        return reply;
       }
       session = { ...session, ...(result.ok && result.service ? { serviceName: result.service } : {}) };
     }
