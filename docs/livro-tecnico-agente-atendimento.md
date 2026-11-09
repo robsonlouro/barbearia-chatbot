@@ -791,6 +791,30 @@ Em 09/11/2026, um token de bot inválido no Render fez o `setWebhook` falhar com
 
 `src/log-safety.js` oferece `safeError(error)`, que mantém somente campos que descrevem a falha (`name`, `message`, `method`, `error_code`, `description`, `status`, `code`, `type`), o stack trace, a causa de um `BotError` e o `update_id`. Todas as 13 chamadas de log de erro de `src/index.js` passaram a usá-lo. `test/log-safety.test.js` prova, com erros reais do grammY, que o objeto original expõe o segredo e que o resumo não expõe segredo, payload nem mensagem do cliente, mas mantém método, código e descrição.
 
-**Operação:** qualquer segredo que tenha aparecido em log deve ser considerado exposto e trocado. O código da `main` em produção ainda grava o payload completo; a correção precisa chegar lá antes que outro erro de API volte a expor dados.
+**Operação:** qualquer segredo que tenha aparecido em log deve ser considerado exposto e trocado. A mesma correção foi levada à `main` pelo PR #3 (seção 11.37).
 
 **Validação local:** 128 testes aprovados, 0 falhas; `node --check src/index.js` aprovado.
+
+### 11.37 Correções levadas à produção e o incidente do token
+
+A produção roda a `main`, que ainda é o MVP inicial, enquanto a refatoração segue na branch `refactor/channel-aware-sessions`. A branch não pode ir para produção antes das migrações do Supabase. Mas dois problemas encontrados na revisão afetavam o bot em uso, e esperar a refatoração inteira deixaria clientes expostos a eles. A decisão foi fazer **backports pequenos**: uma branch criada a partir da `main`, contendo só a correção, com PR próprio. Isso respeita o acordo de não alterar a `main` diretamente e deixa o merge, que dispara o deploy no Render, como decisão da pessoa usuária.
+
+| PR | Correção | Merge |
+|---|---|---|
+| #2 | Histórico da IA só com diálogo (seção 11.32) | `73257dd` |
+| #3 | Logs sem payload do Telegram (seção 11.36) | `f062c96` |
+
+Os módulos novos (`src/conversation-history.js` e `src/log-safety.js`) foram copiados **idênticos** aos da branch, e o script `npm test` foi escrito igual nos dois PRs. Assim os PRs não conflitam entre si, e a futura integração da branch não conflita nesses arquivos. Em `src/ai.js`, `src/index.js` e `package.json`, que divergem bastante, deve-se manter a versão da branch.
+
+**Validação:** contra o `ai.js` da `main`, a simulação de 40 conversas aleatórias passou de 40/40 falhas para 0/40. Um merge local simulado dos dois PRs sobre a `main` não teve conflitos e passou nos 8 testes. A `main` não tem CI. Depois dos merges, o Render fez dois deploys automáticos (15:58 e 16:00), e ambos registraram o webhook sem erro. Até este registro, não houve teste de conversa real.
+
+**O incidente do token.** Ao trocar `TELEGRAM_WEBHOOK_SECRET` no Render, o bot parou de responder. Os logs mostraram `setWebhook` falhando com `401: Unauthorized`. Para a API do Telegram, 401 significa **token do bot inválido**, não segredo errado. O `TELEGRAM_BOT_TOKEN` tinha sido alterado durante a edição das variáveis. Como o código registra o webhook a cada inicialização, sem esse registro o Telegram não entregava nenhuma mensagem. A pessoa usuária corrigiu o token, e o log das 15:53 confirmou `Webhook registrado`.
+
+Desse incidente ficam três lições:
+
+1. **Ler o código de erro de quem respondeu.** O 401 veio da API do Telegram, não do nosso endpoint. Um 401 do nosso webhook indicaria segredo divergente; um 401 do `setWebhook` indica token inválido.
+2. **Log não é lugar de payload.** O mesmo erro gravou o `secret_token` em texto puro, o que motivou o PR #3. Um segredo que apareceu em log, ou em captura de tela, deve ser trocado.
+3. **Conferir o resultado do deploy, não só o status.** O Render marcou o serviço como "live" mesmo com o webhook não registrado. A linha `Webhook registrado em ...` é a confirmação de que o bot recebe mensagens.
+
+**Pendências:** troca do segredo exposto, se ainda não feita; postflight no Supabase de desenvolvimento (seção 11.35); PR #1 continua draft.
+
