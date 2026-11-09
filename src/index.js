@@ -6,7 +6,8 @@ import { config } from './config.js';
 import { SERVICES, findService } from './services.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings } from './calendar.js';
+import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { answerWithAI } from './ai.js';
 import { safeError } from './log-safety.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
@@ -24,6 +25,22 @@ async function welcome(ctx) {
 }
 
 bot.command('start', welcome);
+if (!config.customerTagSecret) {
+  console.warn('CUSTOMER_TAG_SECRET ausente: agendamentos novos não serão listados em /meusagendamentos.');
+}
+bot.command('meusagendamentos', async (ctx) => {
+  const tag = telegramCustomerTag(ctx.chat.id);
+  if (!tag) return ctx.reply('A consulta de agendamentos ainda não está disponível.');
+  try {
+    const bookings = await listUpcomingBookings(tag);
+    if (!bookings.length) return ctx.reply('Você não tem agendamentos futuros. Para marcar, digite /start.');
+    const lines = bookings.map((booking) => `• ${booking.serviceName} — ${formatDate(booking.start)} às ${formatTime(booking.start)}`);
+    return ctx.reply(['Seus próximos agendamentos:', '', ...lines].join('\n'));
+  } catch (error) {
+    console.error('Falha ao listar agendamentos do cliente:', safeError(error));
+    return ctx.reply('Não consegui consultar seus agendamentos agora. Tente novamente em instantes.');
+  }
+});
 bot.command('cancelar', async (ctx) => { await clearSession(ctx.chat.id); await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.'); });
 
 bot.callbackQuery(/^service:(.+)$/, async (ctx) => {
@@ -100,7 +117,7 @@ bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
       await ctx.answerCallbackQuery({ text: 'Esse horário acabou de ser ocupado.' });
       return showSlots(ctx, day);
     }
-    await createBooking({ service, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id });
+    await createBooking({ service, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id, customerTag: telegramCustomerTag(ctx.chat.id) });
     await clearSession(ctx.chat.id);
     await ctx.answerCallbackQuery();
     await ctx.reply(`Agendamento confirmado!\n\n${service.name}\n${formatDate(start)} às ${formatTime(start)}\n\nAté lá!`);

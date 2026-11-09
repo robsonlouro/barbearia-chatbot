@@ -20,6 +20,7 @@ function doPost(e) {
 
     if (body.action === 'listBusyEvents') return listarEventos(body);
     if (body.action === 'createBooking') return criarAgendamento(body);
+    if (body.action === 'listCustomerBookings') return listarAgendamentosDoCliente(body);
     return resposta({ ok: false, error: 'unknown_action' });
   } catch (error) {
     return resposta({ ok: false, error: String(error && error.message ? error.message : error) });
@@ -51,7 +52,31 @@ function criarAgendamento(body) {
   const event = calendar.createEvent(body.summary, start, end, {
     description: body.description || ''
   });
+  // Tags ficam nas propriedades privadas do evento e não aparecem na agenda.
+  // customerTag é um HMAC calculado pelo bot; o ID do cliente não é gravado.
+  if (body.customerTag) event.setTag('customerTag', String(body.customerTag));
+  if (body.serviceId) event.setTag('serviceId', String(body.serviceId));
   return resposta({ ok: true, id: event.getId(), title: event.getTitle() });
+}
+
+function listarAgendamentosDoCliente(body) {
+  const calendar = calendario();
+  if (!calendar) throw new Error('Calendário não encontrado');
+  const tag = String(body.customerTag || '');
+  if (!/^[0-9a-f]{64}$/.test(tag)) throw new Error('customerTag inválido');
+  const start = new Date(body.timeMin);
+  const end = new Date(body.timeMax);
+  const events = calendar.getEvents(start, end)
+    .filter(function (event) { return event.getTag('customerTag') === tag; })
+    .map(function (event) {
+      return {
+        id: event.getId(),
+        start: event.getStartTime().toISOString(),
+        end: event.getEndTime().toISOString(),
+        serviceId: event.getTag('serviceId') || null,
+      };
+    });
+  return resposta({ ok: true, events: events });
 }
 
 function testarAutorizacao() {
