@@ -1,5 +1,6 @@
 import { Bot, InlineKeyboard } from 'grammy';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
@@ -113,6 +114,7 @@ const appointmentConfirmation = createAppointmentConfirmationService({
   bookingService,
   humanApprovalService,
   approvalAvailable: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
+  calendarSupportsIdempotency: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
 });
 
 async function cancelPendingApproval(identity, session) {
@@ -336,7 +338,9 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   const service = businessRuntime.findServiceById(session.serviceId);
   const start = DateTime.fromISO(ctx.match[1], { zone: businessRuntime.timezone });
   if (!service || !start.isValid) return welcome(ctx);
-  session.step = 'confirm'; session.start = start.toISO(); await saveSession(identityFor(ctx), session);
+  // Cada resumo apresentado ganha uma chave; repetições da mesma confirmação a reutilizam.
+  session.step = 'confirm'; session.start = start.toISO(); session.confirmationKey = randomUUID();
+  await saveSession(identityFor(ctx), session);
   const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
   await ctx.answerCallbackQuery();
   await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start, businessRuntime)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: ${businessRuntime.formatCurrency(service.price)}`, { parse_mode: 'Markdown', reply_markup: keyboard });
@@ -364,12 +368,16 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
       serviceId: session.serviceId,
       start,
       customerName: session.customerName || ctx.from.first_name,
+      idempotencyKey: session.confirmationKey,
       onPending: ({ approvalId }) => saveSession(identity, {
         ...session,
         step: 'awaiting_staff',
         pendingApprovalId: approvalId,
       }),
     });
+    if (outcome.status === 'in_progress') {
+      return ctx.answerCallbackQuery({ text: 'Já estou confirmando este agendamento.' });
+    }
     if (outcome.status === 'approval_unavailable') {
       await ctx.answerCallbackQuery({ text: 'Aprovação não disponível.' });
       return ctx.reply('Este negócio exige aprovação da equipe, mas o recurso não está configurado. O agendamento não foi criado.');

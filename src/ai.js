@@ -2,6 +2,7 @@ import { isSafeAppointmentConfirmation } from './confirmation.js';
 import { createAppointmentConfirmationService } from './appointment-confirmation.js';
 import OpenAI from 'openai';
 import { DateTime } from 'luxon';
+import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
 import { createBookingService } from './booking-service.js';
@@ -89,7 +90,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     if (!service || !start.isValid) return { ok: false, message: 'Serviço ou horário inválidos.' };
     const date = start.startOf('day');
     if (!(await bookingService.isSlotAvailable({ serviceId: service.id, start }))) return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
-    await saveSession(identity, { ...session, businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate() });
+    await saveSession(identity, { ...session, businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID() });
     return { ok: true, service: service.name, date: formatDate(start, runtime), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price, currency: runtime.business.currency };
   }
 
@@ -105,6 +106,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
         serviceId: service.id,
         start,
         customerName: normalizeName(customerName),
+        idempotencyKey: session.confirmationKey,
         onPending: ({ approvalId }) => saveSession(identity, {
           ...session,
           businessId: runtime.businessId,
@@ -117,6 +119,9 @@ async function executeTool(name, args, { identity, customerName, session, userTe
       });
     } catch (error) {
       return { ok: false, message: error.message || 'Não foi possível confirmar o agendamento.' };
+    }
+    if (outcome.status === 'in_progress') {
+      return { ok: false, message: 'Este agendamento já está sendo confirmado. Não confirme de novo; aguarde o resultado.' };
     }
     if (outcome.status === 'approval_unavailable') {
       return { ok: false, message: 'A política deste negócio exige aprovação da equipe, mas esse recurso não está disponível. Não confirme o agendamento.' };
@@ -204,6 +209,7 @@ export async function answerWithAI({
     bookingService,
     humanApprovalService,
     approvalAvailable: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
+    calendarSupportsIdempotency: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
   });
   const tools = createTools(runtime);
   const client = modelClient || new OpenAI({ apiKey: config.openaiApiKey });

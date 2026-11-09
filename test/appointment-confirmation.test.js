@@ -119,3 +119,61 @@ test('rejects identities scoped to a different business', async () => {
     start: start(runtime),
   }), /outro negócio/);
 });
+
+test('passes the proposal key to direct bookings only when the calendar honors it', async () => {
+  const runtime = createBusinessRuntime(await readConfig());
+  const identity = businessIdentity(runtime.businessId, 'telegram', 'chat-1');
+  const calls = [];
+  const bookingService = { async confirmBooking(input) { calls.push(input); return { booking: { id: 'event-1' } }; } };
+
+  const idempotent = createAppointmentConfirmationService({ runtime, bookingService, inFlight: new Set() });
+  await idempotent.confirm({ identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson', idempotencyKey: 'proposal-1' });
+
+  const legacyCalendar = createAppointmentConfirmationService({ runtime, bookingService, calendarSupportsIdempotency: false, inFlight: new Set() });
+  await legacyCalendar.confirm({ identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson', idempotencyKey: 'proposal-1' });
+
+  assert.equal(calls[0].idempotencyKey, 'proposal-1');
+  assert.equal('idempotencyKey' in calls[1], false, 'um Apps Script sem idempotência rejeitaria a chave');
+});
+
+test('does not run two confirmations of the same conversation at the same time', async () => {
+  const runtime = createBusinessRuntime(await readConfig());
+  const identity = businessIdentity(runtime.businessId, 'telegram', 'chat-1');
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let bookings = 0;
+  const service = createAppointmentConfirmationService({
+    runtime,
+    inFlight: new Set(),
+    bookingService: { async confirmBooking() { bookings += 1; await gate; return { booking: { id: 'event-1' } }; } },
+  });
+  const request = { identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson' };
+
+  const first = service.confirm(request);
+  const second = await service.confirm(request);
+  const otherCustomer = service.confirm({ ...request, identity: businessIdentity(runtime.businessId, 'telegram', 'chat-2') });
+  release();
+
+  assert.deepEqual(second, { status: 'in_progress' });
+  assert.equal((await first).status, 'confirmed');
+  assert.equal((await otherCustomer).status, 'confirmed', 'a trava é por conversa, não global');
+  assert.equal(bookings, 2);
+
+  const afterRelease = await service.confirm(request);
+  assert.equal(afterRelease.status, 'confirmed', 'a trava é liberada ao terminar');
+});
+
+test('releases the in-flight lock when the booking fails', async () => {
+  const runtime = createBusinessRuntime(await readConfig());
+  const identity = businessIdentity(runtime.businessId, 'telegram', 'chat-1');
+  let attempts = 0;
+  const service = createAppointmentConfirmationService({
+    runtime,
+    inFlight: new Set(),
+    bookingService: { async confirmBooking() { attempts += 1; if (attempts === 1) throw new Error('agenda indisponível'); return { booking: { id: 'event-1' } }; } },
+  });
+  const request = { identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson' };
+
+  await assert.rejects(service.confirm(request), /agenda indisponível/);
+  assert.equal((await service.confirm(request)).status, 'confirmed');
+});
