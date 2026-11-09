@@ -841,3 +841,13 @@ Uma inspeção somente leitura do catálogo mostrou que `conversation_sessions` 
 **Consequência:** o código atual não preenche `channel_account_id` nem `telegram_chat_id` ao gravar sessões pela identidade escopada. Contra esse banco, as gravações de sessão e de aprovação falhariam por violação de `not null`. Antes de testar a branch no desenvolvimento, é preciso escolher: recriar o banco de desenvolvimento a partir do schema legado e das três migrações, ou, se a coluna for desejada, versioná-la como migração e adaptar o código e os testes. Até essa decisão, o desenvolvimento **não** representa o schema do repositório.
 
 **A produção não usa Supabase.** As variáveis do serviço no Render não incluem `SUPABASE_URL` nem `SUPABASE_SERVICE_ROLE_KEY`, e a organização no Supabase só tem `barbearia-chatbot-dev` e um projeto de outro bot. Na produção, as sessões ficam em `.data/sessions.json`, no disco efêmero do Render, que é perdido a cada deploy ou reinício, e nenhum agendamento é registrado em banco: o único registro é o evento na agenda do Google. Por isso, os agendamentos da agenda excluída (seção 11.38) não podem ser recuperados, e não é possível ler o histórico de conversas da produção. Isso também significa que a sequência "migrações antes do deploy" se aplica ao **primeiro** uso do Supabase em produção, não a uma base existente.
+
+### 11.40 Confirmações reais de clientes
+
+No teste em produção de 09/11/2026, o cliente respondeu **"pode sim"** ao resumo do agendamento. A frase não estava na lista de confirmações, e a ferramenta recusou com "a confirmação precisa ser explícita". O modelo mostrou o resumo de novo e só o "ok" seguinte concluiu a reserva. A lista da seção 11.34 também recusaria "pode sim": a regra de mensagem inteira estava certa, mas o vocabulário era curto demais.
+
+`src/confirmation.js` passou a aceitar respostas afirmativas comuns (`pode sim`, `pode`, `claro`, `claro que sim`, `com certeza`, `isso`, `isso mesmo`, `certo`, `perfeito`, `fechado`, `beleza`, `combinado`, `confirma`, `okay`). Para compensar a lista maior, **qualquer mensagem com "?" deixa de ser confirmação**: "está certo?" e "confirma?" são perguntas. As recusas anteriores continuam valendo, como "sim mas prefiro às 15h", "sim 17" e "não".
+
+**Lição:** um vocabulário de confirmação precisa vir de conversas reais. A produção não guarda histórico (seção 11.39), então exemplos como este dependem de a pessoa usuária relatar o teste. Persistir conversas em produção tornaria essa calibração contínua.
+
+**Validação local:** 130 testes aprovados, 0 falhas. A correção foi levada à `main` por PR próprio.

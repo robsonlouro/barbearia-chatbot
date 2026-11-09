@@ -59,3 +59,15 @@ test('rejects messages that start with a confirmation but change or question it'
     assert.equal(isExplicitConfirmation(text), false, text);
   }
 });
+
+test('accepts everyday affirmative answers seen with real customers', () => {
+  for (const text of ['pode sim', 'Pode', 'claro', 'Claro que sim!', 'isso mesmo', 'perfeito, pode marcar', 'fechado 👍', 'beleza', 'com certeza', 'confirma']) {
+    assert.equal(isExplicitConfirmation(text), true, text);
+  }
+});
+
+test('treats any question as not confirming', () => {
+  for (const text of ['está certo?', 'pode sim?', 'confirma?', 'ok? quanto fica?']) {
+    assert.equal(isExplicitConfirmation(text), false, text);
+  }
+});
