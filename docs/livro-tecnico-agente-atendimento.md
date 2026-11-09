@@ -818,3 +818,16 @@ Desse incidente ficam três lições:
 
 **Pendências:** troca do segredo exposto, se ainda não feita; postflight no Supabase de desenvolvimento (seção 11.35); PR #1 continua draft.
 
+### 11.38 A agenda excluída e o erro escondido
+
+Depois dos hotfixes, o teste em produção ainda mostrava "Tive uma instabilidade momentânea". Os logs tinham dois sinais. Na conversa com IA, aparecia `OpenAI error: { status: undefined, code: undefined, type: undefined }`. Todos os campos vazios indicam que o erro **não veio da API da OpenAI**: ele aconteceu dentro de uma ferramenta e foi rotulado errado. No fluxo por botões, que registra a mensagem real, aparecia `Calendário não encontrado`, vindo do Apps Script.
+
+**Causa:** a agenda do Google usada pelo bot tinha sido excluída. O `CALENDAR_ID` fica **dentro do Apps Script**; a variável `GOOGLE_CALENDAR_ID` do Render não é usada nesse caminho. Uma função temporária listando `CalendarApp.getAllCalendars()` confirmou que a conta não tinha mais nenhuma agenda da barbearia. Foi criada uma agenda dedicada, em vez de usar a principal, porque compromissos pessoais bloqueariam horários de clientes. O `CALENDAR_ID` foi atualizado, e uma nova versão da implantação foi publicada, com a `GOOGLE_APPS_SCRIPT_URL` do Render apontando para a implantação ativa. Às 17:09 o serviço reiniciou sem erros e a pessoa usuária confirmou que o fluxo voltou a funcionar.
+
+**Lições:**
+
+1. **No Apps Script, salvar ou rodar no editor não publica.** O editor executa o código atual, mas o Web App executa a **versão implantada**. É preciso editar a implantação e escolher "Nova versão". Uma "Nova implantação" cria outra URL, que precisa ser copiada para o Render.
+2. **Um log que esconde a mensagem atrasa o diagnóstico.** A redação do erro da OpenAI (seção 11.36 e commit `4ef86ef`) é correta para erros da API, mas não pode engolir erros de outra origem. O **PR #4** passa a registrar com `safeError` os erros sem `status` e devolve falhas das ferramentas de consulta ao modelo como `ok: false`. A confirmação continua propagando o erro, porque a reserva pode ter sido criada antes da falha. A branch de trabalho já tinha esse comportamento.
+3. **Agendamentos da agenda excluída se perderam no Google**, mas continuam registrados na tabela `appointments` do Supabase de produção e podem ser recriados a partir dela.
+
+**Pendências registradas:** merge do PR #4; troca do `TELEGRAM_WEBHOOK_SECRET` e do `APP_SECRET` do Apps Script, que apareceram em log ou em captura de tela (este último exige atualizar o script, `GOOGLE_APPS_SCRIPT_SECRET` no Render e publicar nova versão); recriação dos agendamentos futuros; postflight no Supabase de desenvolvimento.

@@ -375,3 +375,11 @@ Ao trocar o segredo do webhook no Render, `TELEGRAM_BOT_TOKEN` ficou inválido: 
 A pedido da pessoa usuária, foram mesclados na `main`: **PR #2** (histórico da IA, merge `73257dd`) e **PR #3** (logs sem payload, merge `f062c96`). O Render fez o deploy automático dos dois; nos logs, os dois inícios registraram `Webhook registrado` sem erros (15:58 e 16:00). A `main` agora contém `src/conversation-history.js`, `src/log-safety.js` e o script `npm test`. **Ao mesclar esta branch na `main`:** em `src/ai.js`, `src/index.js` e `package.json`, manter a versão desta branch; os módulos novos são idênticos.
 
 **Pendências da pessoa usuária:** troca do `TELEGRAM_WEBHOOK_SECRET` exposto no log das 15:39, se ainda não foi feita; postflight no Supabase de desenvolvimento. PR #1 continua draft.
+
+### Atualização de estado — agenda do Apps Script restaurada (09/11/2026)
+
+A agenda do Google usada pelo Apps Script tinha sido excluída, e o script respondia `Calendário não encontrado`. Foi criada uma agenda dedicada, o `CALENDAR_ID` do script foi atualizado e a implantação "Ingestao de agenda nova" (versão 2) está ativa. Às 17:09 o serviço reiniciou sem erros e o fluxo voltou a funcionar. Detalhes: livro, seção 11.38. O `CALENDAR_ID` vive no script, não no Render.
+
+**PR #4** (`fix/ai-tool-errors-main` → `main`), não mesclado: erros das ferramentas de consulta viram `ok: false` para o modelo, e erros que não vêm da API da OpenAI passam a ser registrados com `safeError`.
+
+**Pendências da pessoa usuária:** merge do PR #4; troca do `TELEGRAM_WEBHOOK_SECRET` e do `APP_SECRET` do Apps Script (expostos em log ou captura); recriar agendamentos futuros a partir de `appointments`; postflight no Supabase de desenvolvimento.
