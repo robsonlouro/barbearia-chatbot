@@ -167,7 +167,7 @@ Catálogo: ${catalog}.
 Instruções deste negócio:
 ${instructions}
 
-Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Se a política exigir aprovação humana, informe que a solicitação aguarda a equipe e nunca diga que o agendamento está confirmado antes do resultado aprovado. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Use somente as capacidades disponíveis para esta conversa.
+Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Se a política exigir aprovação humana, informe que a solicitação aguarda a equipe e nunca diga que o agendamento está confirmado antes do resultado aprovado. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Use somente as capacidades disponíveis para esta conversa.
 
 Estado atual da conversa: ${JSON.stringify(state)}`;
 }

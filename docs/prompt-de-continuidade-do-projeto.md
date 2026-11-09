@@ -394,3 +394,7 @@ A agenda do Google usada pelo Apps Script tinha sido excluída, e o script respo
 O cliente respondeu "pode sim" em produção e precisou confirmar duas vezes. `src/confirmation.js` passou a aceitar respostas afirmativas comuns e a recusar qualquer mensagem com "?" (commit `d7fc921`, livro 11.40). **PR #5** (`fix/confirmation-phrases-main` → `main`), não mesclado, leva o módulo idêntico para produção; merge simulado com o PR #4 sem conflitos.
 
 **Pendências da pessoa usuária:** merge dos PRs #4 e #5; decisão sobre o banco de desenvolvimento (recriar ou versionar `channel_account_id`); decisão sobre "meus agendamentos" (agenda do Google via Apps Script, ou Supabase em produção).
+
+### Atualização de estado — confirmação por botão (09/11/2026)
+
+Decisão aprovada: botões como forma principal de confirmar, lista como alternativa para texto digitado; classificadora por IA fica como evolução. `src/confirmation-buttons.js` e `src/index.js`: o resumo da IA e o do fluxo guiado mostram [Confirmar agendamento] [Escolher outro]; o botão carrega a chave da proposta, e resumos antigos não confirmam. 135 testes aprovados localmente. Detalhes: livro, seção 11.41. Backport para a `main` por PR próprio.

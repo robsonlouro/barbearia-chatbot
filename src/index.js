@@ -19,6 +19,7 @@ import { createHumanApprovalService } from './human-approval-service.js';
 import { createAppointmentConfirmationService } from './appointment-confirmation.js';
 import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler } from './webhook-security.js';
 import { safeError } from './log-safety.js';
+import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
 
 const bot = new Bot(config.telegramToken);
 // Primeiro middleware: uma reentrega do Telegram não executa os handlers de novo.
@@ -342,7 +343,7 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   // Cada resumo apresentado ganha uma chave; repetições da mesma confirmação a reutilizam.
   session.step = 'confirm'; session.start = start.toISO(); session.confirmationKey = randomUUID();
   await saveSession(identityFor(ctx), session);
-  const keyboard = new InlineKeyboard().text('Confirmar agendamento', 'confirm:yes').text('Escolher outro', 'confirm:no');
+  const keyboard = confirmationKeyboard(session.confirmationKey);
   await ctx.answerCallbackQuery();
   await ctx.reply(`Confira seu agendamento:\n\n*${service.name}*\n${formatDate(start, businessRuntime)}\n${formatTime(start)} às ${formatTime(start.plus({ minutes: service.duration }))}\nValor: ${businessRuntime.formatCurrency(service.price)}`, { parse_mode: 'Markdown', reply_markup: keyboard });
 });
@@ -354,7 +355,7 @@ bot.callbackQuery('confirm:no', async (ctx) => {
   await showSlots(ctx, DateTime.fromISO(session.date, { zone: businessRuntime.timezone }));
 });
 
-bot.callbackQuery('confirm:yes', async (ctx) => {
+bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
   if (await blockIfHandoff(ctx)) return;
   const identity = identityFor(ctx);
   const session = await getSession(identity);
@@ -362,11 +363,17 @@ bot.callbackQuery('confirm:yes', async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'Este agendamento já aguarda análise.' });
     return ctx.reply('Seu agendamento já foi encaminhado para a equipe. Você pode cancelá-lo com /cancelar.');
   }
+  // Um botão de um resumo antigo não confirma a proposta atual.
+  if (!isCurrentProposal(session, ctx.match[1])) {
+    await ctx.answerCallbackQuery({ text: 'Este resumo não vale mais.' });
+    return ctx.reply('Esse resumo não vale mais. Escolha o horário de novo ou continue pela conversa.');
+  }
+  const proposal = pendingProposal(session);
   try {
-    const start = DateTime.fromISO(session.start, { zone: businessRuntime.timezone });
+    const start = DateTime.fromISO(proposal.start, { zone: businessRuntime.timezone });
     const outcome = await appointmentConfirmation.confirm({
       identity,
-      serviceId: session.serviceId,
+      serviceId: proposal.serviceId,
       start,
       customerName: session.customerName || ctx.from.first_name,
       idempotencyKey: session.confirmationKey,
@@ -443,7 +450,9 @@ bot.on('message:text', async (ctx) => {
         businessRuntime,
         humanApprovalService,
       });
-      return ctx.reply(reply);
+      // Proposta preparada pela IA: o cliente pode tocar no botão ou responder por texto.
+      const proposal = pendingProposal(await getSession(identity));
+      return ctx.reply(reply, proposal ? { reply_markup: confirmationKeyboard(proposal.confirmationKey) } : undefined);
     } catch (error) {
       console.error('OpenAI error:', { status: error?.status, code: error?.code, type: error?.type });
       await ctx.reply('Tive uma instabilidade momentânea. Vou continuar pelo fluxo guiado.');

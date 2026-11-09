@@ -851,3 +851,21 @@ No teste em produção de 09/11/2026, o cliente respondeu **"pode sim"** ao resu
 **Lição:** um vocabulário de confirmação precisa vir de conversas reais. A produção não guarda histórico (seção 11.39), então exemplos como este dependem de a pessoa usuária relatar o teste. Persistir conversas em produção tornaria essa calibração contínua.
 
 **Validação local:** 130 testes aprovados, 0 falhas. A correção foi levada à `main` por PR próprio.
+
+### 11.41 Confirmar com botão
+
+Depois do caso "pode sim" (seção 11.40), a pessoa usuária questionou o uso de uma lista de frases, já que a IA entende o contexto. A resposta tem duas partes. A IA de fato interpretou "pode sim" e chamou a ferramenta. A lista é uma checagem do executor, para que o efeito externo não dependa só do modelo que conduz a conversa: erro de interpretação, instrução maliciosa do cliente ou uma ferramenta chamada sem pedido explícito. O problema era a forma da checagem, não a existência dela.
+
+Foram avaliadas três opções: (1) só a lista, que é frágil; (2) uma segunda chamada de IA classificando a resposta do cliente em `confirma / recusa / quer mudar / não está claro`, que é flexível mas tem custo e latência por confirmação; (3) **botões**. **Decisão aprovada pela pessoa usuária:** botões como caminho principal e a lista como alternativa para quem digitar. A classificadora fica como evolução, se a lista continuar falhando em casos reais.
+
+**Implementação:**
+
+- `src/confirmation-buttons.js`: `confirmationKeyboard(key)` monta **[Confirmar agendamento] [Escolher outro]**, com o botão de confirmar carregando `confirm:yes:<confirmationKey>` (48 de 64 bytes permitidos). `pendingProposal(session)` reconhece a proposta aguardando o cliente nos dois fluxos (`start` no guiado e `pendingStart` na IA). `isCurrentProposal` exige que a chave do botão seja a da proposta atual.
+- `src/index.js`: o fluxo guiado usa os botões com chave; a resposta da IA ganha os mesmos botões sempre que a sessão tem uma proposta pendente; o handler de confirmação aceita as duas origens. Um toque num resumo antigo, ou num botão antigo sem chave, recebe "Esse resumo não vale mais" e **não** confirma o horário de outra proposta.
+- `src/ai.js`: a instrução avisa o modelo de que o resumo vai com botões.
+
+**Por que a chave no botão:** antes, "Confirmar" confirmava o que estivesse na sessão no momento do toque. Se o cliente escolhesse outro horário e depois tocasse no botão de uma mensagem anterior, confirmaria o novo horário achando que era o antigo. Com a chave, o toque confirma exatamente a proposta que a mensagem mostrava, ou nada.
+
+`test/confirmation-buttons.test.js` cobre o teclado, o limite de bytes, a leitura da chave, botões antigos sem chave, as duas origens de proposta, a ausência de proposta durante a aprovação da equipe e a recusa de resumo antigo. O handler do Telegram não tem teste automatizado, porque `src/index.js` inicia o servidor ao ser importado; a lógica de decisão ficou no módulo testado.
+
+**Validação local:** 135 testes aprovados, 0 falhas; o bot inicia em modo webhook com segredo válido.
