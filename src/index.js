@@ -5,7 +5,9 @@ import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
 import { createBookingService } from './booking-service.js';
-import { listBusyEvents, buildSlots, createBooking, listCustomerBookings } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listCustomerBookings, cancelCustomerBooking } from './calendar.js';
+import { createCancellationService } from './cancellation.js';
+import { cancelListKeyboard, cancelConfirmKeyboard, cancellationErrorMessage, CANCEL_ASK_PATTERN, CANCEL_YES_PATTERN, CANCEL_KEEP } from './cancel-buttons.js';
 import { customerTag } from './customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
@@ -33,9 +35,16 @@ const bookingService = createBookingService({
     buildSlots: (day, duration, busyEvents, runtime) => buildSlots(day, duration, busyEvents, runtime),
     createBooking: (booking, runtime) => createBooking(booking, runtime),
     listCustomerBookings: (query, runtime) => listCustomerBookings(query, runtime),
+    cancelCustomerBooking: (query, runtime) => cancelCustomerBooking(query, runtime),
   },
 });
 const customerTagFor = (identity) => customerTag(identity, config.customerTagSecret);
+const cancellation = createCancellationService({
+  runtime: businessRuntime,
+  bookingService,
+  sessionStore: { getSession, saveSession },
+  customerTagFor,
+});
 if (!config.customerTagSecret) {
   console.warn('CUSTOMER_TAG_SECRET ausente: agendamentos novos não serão listados em /meusagendamentos.');
 }
@@ -155,17 +164,61 @@ async function welcome(ctx) {
 
 bot.command('start', welcome);
 
-bot.command('meusagendamentos', async (ctx) => {
+// Lista os agendamentos futuros; com a capacidade de cancelar, cada um ganha um botão.
+async function showMyBookings(ctx, { emptyText = 'Você não tem agendamentos futuros. Para marcar, digite /start.' } = {}) {
   const tag = customerTagFor(identityFor(ctx));
   if (!tag) return ctx.reply('A consulta de agendamentos ainda não está disponível.');
   try {
     const bookings = await bookingService.listUpcomingBookings({ customerTag: tag });
-    if (!bookings.length) return ctx.reply('Você não tem agendamentos futuros. Para marcar, digite /start.');
-    const lines = bookings.map((booking) => `• ${booking.serviceName} — ${formatDate(booking.start, businessRuntime)} às ${formatTime(booking.start)}`);
-    return ctx.reply(`Seus próximos agendamentos:\n\n${lines.join('\n')}`);
+    if (!bookings.length) return ctx.reply(emptyText);
+    const lines = bookings.map((booking) => `• ${cancellation.bookingLine(booking)}`);
+    const keyboard = businessRuntime.capabilities.includes('appointment.cancel') ? cancelListKeyboard(bookings) : null;
+    const footer = keyboard ? ['', 'Para desmarcar, toque no horário abaixo.'] : [];
+    return ctx.reply(['Seus próximos agendamentos:', '', ...lines, ...footer].join('\n'), keyboard ? { reply_markup: keyboard } : undefined);
   } catch (error) {
     console.error('Falha ao listar agendamentos do cliente:', safeError(error));
     return ctx.reply('Não consegui consultar seus agendamentos agora. Tente novamente em instantes.');
+  }
+}
+
+bot.command('meusagendamentos', (ctx) => showMyBookings(ctx));
+
+bot.callbackQuery(CANCEL_ASK_PATTERN, async (ctx) => {
+  const identity = identityFor(ctx);
+  const tag = customerTagFor(identity);
+  try {
+    // Relê a agenda: o botão pode ser de uma lista antiga.
+    const booking = tag && (await bookingService.listUpcomingBookings({ customerTag: tag })).find((item) => item.id === ctx.match[1]);
+    await ctx.answerCallbackQuery();
+    if (!booking) return ctx.reply(cancellationErrorMessage('not_found'));
+    // Permite responder "pode cancelar" por escrito em vez de tocar no botão.
+    await cancellation.remember(identity, booking.id);
+    return ctx.reply(`Cancelar este agendamento?\n\n${cancellation.bookingLine(booking)}`, { reply_markup: cancelConfirmKeyboard(booking.id) });
+  } catch (error) {
+    console.error('Falha ao preparar cancelamento:', safeError(error));
+    await ctx.answerCallbackQuery();
+    return ctx.reply('Não consegui consultar seus agendamentos agora. Tente novamente em instantes.');
+  }
+});
+
+bot.callbackQuery(CANCEL_KEEP, async (ctx) => {
+  await cancellation.forget(identityFor(ctx));
+  await ctx.answerCallbackQuery({ text: 'Agendamento mantido.' });
+  await ctx.editMessageText('Combinado, seu agendamento continua marcado.').catch(() => {});
+});
+
+bot.callbackQuery(CANCEL_YES_PATTERN, async (ctx) => {
+  try {
+    const result = await cancellation.cancel(identityFor(ctx), ctx.match[1]);
+    if (result.reason === 'busy') return ctx.answerCallbackQuery({ text: cancellation.failureText('busy') });
+    await ctx.answerCallbackQuery(result.ok ? { text: 'Agendamento cancelado.' } : undefined);
+    if (!result.ok) return ctx.reply(cancellation.failureText(result.reason));
+    const text = cancellation.cancelledText(result.cancelled);
+    await ctx.editMessageText(text).catch(() => ctx.reply(text));
+  } catch (error) {
+    console.error('Falha ao cancelar agendamento:', safeError(error));
+    await ctx.answerCallbackQuery({ text: 'Não foi possível cancelar agora.' });
+    return ctx.reply('Não consegui cancelar agora. Tente novamente em instantes.');
   }
 });
 
@@ -201,7 +254,9 @@ bot.command('cancelar', async (ctx) => {
     }
   }
   await clearSession(identity);
-  await ctx.reply('Agendamento cancelado. Quando quiser, digite /start.');
+  // /cancelar interrompe o agendamento em andamento; desmarcar um horário já marcado é pelos botões.
+  await ctx.reply('Pronto, interrompi o agendamento em andamento.');
+  return showMyBookings(ctx, { emptyText: 'Você não tem agendamentos marcados. Quando quiser, digite /start.' });
 });
 
 // Comandos administrativos: os IDs autorizados ficam em TELEGRAM_HANDOFF_ADMIN_IDS.
@@ -363,6 +418,8 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   if (!service || !start.isValid) return welcome(ctx);
   // Cada resumo apresentado ganha uma chave; repetições da mesma confirmação a reutilizam.
   session.step = 'confirm'; session.start = start.toISO(); session.confirmationKey = randomUUID();
+  // Uma proposta nova substitui um pedido de cancelamento: "sim" passa a valer para ela.
+  session.pendingCancellation = null;
   await saveSession(identityFor(ctx), session);
   const keyboard = confirmationKeyboard(session.confirmationKey);
   await ctx.answerCallbackQuery();
@@ -462,8 +519,17 @@ bot.on('message:text', async (ctx) => {
   if (session.pendingApprovalId) {
     return ctx.reply('Seu agendamento está aguardando a equipe. Para cancelar enquanto ainda não foi analisado, use /cancelar.');
   }
+  // "Sim"/"não" a um pedido de cancelamento é decidido aqui, como o botão; não passa pela IA.
+  try {
+    const answer = await cancellation.answerPending({ identity, text, session });
+    if (answer) return ctx.reply(answer);
+  } catch (error) {
+    console.error('Falha ao cancelar agendamento:', safeError(error));
+    return ctx.reply('Não consegui cancelar agora. Confira em /meusagendamentos em instantes.');
+  }
   if (config.openaiApiKey) {
     try {
+      const effects = {};
       const reply = await answerWithAI({
         identity,
         text,
@@ -471,10 +537,17 @@ bot.on('message:text', async (ctx) => {
         session,
         businessRuntime,
         humanApprovalService,
+        effects,
       });
-      // Proposta preparada pela IA: o cliente pode tocar no botão ou responder por texto.
+      // Pedido de cancelamento preparado pela IA: a resposta já leva [Sim, cancelar] [Manter].
+      // Proposta de agendamento: o cliente pode tocar no botão ou responder por texto.
       const proposal = pendingProposal(await getSession(identity));
-      return ctx.reply(reply, proposal ? { reply_markup: confirmationKeyboard(proposal.confirmationKey) } : undefined);
+      const markup = effects.cancelPrompt
+        ? cancelConfirmKeyboard(effects.cancelPrompt.eventId)
+        : proposal ? confirmationKeyboard(proposal.confirmationKey) : null;
+      await ctx.reply(reply, markup ? { reply_markup: markup } : undefined);
+      if (effects.showCancelOptions) await showMyBookings(ctx);
+      return;
     } catch (error) {
       console.error('OpenAI error:', { status: error?.status, code: error?.code, type: error?.type });
       await ctx.reply('Tive uma instabilidade momentânea. Vou continuar pelo fluxo guiado.');

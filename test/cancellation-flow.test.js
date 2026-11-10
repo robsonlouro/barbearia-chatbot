@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+// Ponta a ponta do cancelamento: IA (modelo falso) -> calendar.js -> HTTP -> apps-script/Code.gs.
+const events = [];
+let created = 0;
+const calendar = {
+  createEvent(title, start, end, options) {
+    const tags = {};
+    const id = `evt-${(created += 1)}`;
+    const event = {
+      title, start, end, description: options.description,
+      getId: () => id, getTitle: () => title, getStartTime: () => start, getEndTime: () => end,
+      setTag: (key, value) => { tags[key] = value; }, getTag: (key) => tags[key] ?? null,
+      deleteEvent: () => { events.splice(events.indexOf(event), 1); },
+    };
+    events.push(event);
+    return event;
+  },
+  getEvents: (from, to) => events.filter((event) => event.start < to && event.end > from),
+  getEventById: (id) => events.find((event) => event.getId() === id) || null,
+};
+const script = {
+  CalendarApp: { getDefaultCalendar: () => calendar, getCalendarById: () => calendar },
+  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text) => ({ text, setMimeType() { return this; } }) },
+};
+vm.createContext(script);
+vm.runInContext(await readFile(new URL('../apps-script/Code.gs', import.meta.url), 'utf8'), script);
+const server = createServer((req, res) => {
+  let body = '';
+  req.on('data', (chunk) => { body += chunk; });
+  req.on('end', () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(script.doPost({ postData: { contents: body } }).text);
+  });
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+test.after(() => new Promise((resolve) => server.close(resolve)));
+
+process.env.TELEGRAM_BOT_TOKEN ||= 'test-token';
+process.env.GOOGLE_APPS_SCRIPT_URL = `http://127.0.0.1:${server.address().port}/`;
+process.env.GOOGLE_APPS_SCRIPT_SECRET = 'TROQUE-ESTE-SEGREDO-ANTES-DE-PUBLICAR';
+process.env.CUSTOMER_TAG_SECRET = 'chave_de_teste_para_etiquetas_0123456789';
+delete process.env.SUPABASE_URL;
+const { DateTime } = await import('luxon');
+const { answerWithAI } = await import('../src/ai.js');
+const { businessIdentity } = await import('../src/identity.js');
+const { defaultBusinessRuntime: runtime } = await import('../src/business.js');
+const { createBookingService } = await import('../src/booking-service.js');
+const { createCancellationService } = await import('../src/cancellation.js');
+const calendarAdapter = await import('../src/calendar.js');
+const { customerTag } = await import('../src/customer-tag.js');
+
+const bookingService = createBookingService({ runtime, calendar: calendarAdapter });
+const tagFor = (identity) => customerTag(identity, process.env.CUSTOMER_TAG_SECRET);
+
+function memorySessionStore() {
+  const sessions = new Map();
+  const key = (identity) => `${identity.businessId}:${identity.channel}:${identity.externalId}`;
+  return {
+    getSession: async (identity) => structuredClone(sessions.get(key(identity)) || { step: 'service' }),
+    saveSession: async (identity, session) => { sessions.set(key(identity), structuredClone(session)); },
+    clearSession: async (identity) => { sessions.delete(key(identity)); },
+  };
+}
+
+// Modelo falso: cada passo recebe as mensagens e devolve a próxima resposta do "modelo".
+function scriptedModel(steps) {
+  let call = 0;
+  return {
+    chat: {
+      completions: {
+        create: async ({ messages }) => {
+          const step = steps[call++];
+          assert.ok(step, 'o modelo foi chamado mais vezes que o roteiro');
+          return { choices: [{ message: step(messages) }] };
+        },
+      },
+    },
+  };
+}
+let callId = 0;
+const toolCall = (name, args = {}) => ({ role: 'assistant', content: null, tool_calls: [{ id: `call-${(callId += 1)}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+const say = (content) => ({ role: 'assistant', content });
+const lastToolResult = (messages) => JSON.parse(messages.at(-1).content);
+
+async function book(identity, serviceId, start) {
+  const service = runtime.findServiceById(serviceId);
+  await calendarAdapter.createBooking({ service, start, customerName: 'Cliente', chatId: identity.externalId, customerTag: tagFor(identity) }, runtime);
+}
+const future = (days, hour) => DateTime.now().setZone(runtime.timezone).plus({ days }).set({ hour, minute: 0, second: 0, millisecond: 0 });
+const upcoming = (identity) => bookingService.listUpcomingBookings({ customerTag: tagFor(identity) });
+
+test('prepares by conversation and cancels on a typed yes without the model', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '777');
+  const cancellation = createCancellationService({ runtime, bookingService, sessionStore: sessions, customerTagFor: tagFor });
+  await book(identity, 'sobrancelha', future(3, 18));
+  await book(identity, 'corte', future(4, 10));
+
+  const effects = {};
+  let prepared;
+  await answerWithAI({
+    identity, text: 'quero cancelar a sobrancelha', customerName: 'Rob', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions, effects,
+    modelClient: scriptedModel([
+      () => toolCall('consultar_meus_agendamentos'),
+      (messages) => toolCall('preparar_cancelamento', { booking_id: lastToolResult(messages).bookings.find((b) => b.service === 'Sobrancelha').booking_id }),
+      (messages) => { prepared = lastToolResult(messages); return say('Confirma o cancelamento?'); },
+    ]),
+  });
+  assert.equal(prepared.ok, true);
+  assert.equal(prepared.booking.service, 'Sobrancelha');
+  assert.ok(effects.cancelPrompt.eventId);
+  assert.equal((await upcoming(identity)).length, 2);
+
+  // Pergunta não confirma e segue para a IA.
+  assert.equal(await cancellation.answerPending({ identity, text: 'pode cancelar?', session: await sessions.getSession(identity) }), null);
+
+  const reply = await cancellation.answerPending({ identity, text: 'sim, confirmo', session: await sessions.getSession(identity) });
+  assert.match(reply, /Agendamento cancelado/);
+  assert.deepEqual((await upcoming(identity)).map((b) => b.serviceName), ['Corte masculino']);
+  const session = await sessions.getSession(identity);
+  assert.equal(session.pendingCancellation, null);
+  assert.equal(session.history.at(-1).content, reply);
+});
+
+test('does not cancel in the same turn it prepared, nor a booking of another customer', async () => {
+  const sessions = memorySessionStore();
+  const owner = businessIdentity(runtime.businessId, 'telegram', '888');
+  const other = businessIdentity(runtime.businessId, 'telegram', '999');
+  const cancellation = createCancellationService({ runtime, bookingService, sessionStore: sessions, customerTagFor: tagFor });
+  await book(owner, 'barba', future(5, 11));
+  const [booking] = await upcoming(owner);
+
+  let result;
+  await answerWithAI({
+    identity: owner, text: 'quero cancelar, pode cancelar', customerName: 'Rui', session: await sessions.getSession(owner), businessRuntime: runtime, sessionStore: sessions,
+    modelClient: scriptedModel([
+      () => toolCall('preparar_cancelamento'),
+      () => toolCall('confirmar_cancelamento'),
+      (messages) => { result = lastToolResult(messages); return say('Confirma?'); },
+    ]),
+  });
+  assert.equal(result.ok, false);
+  assert.equal((await upcoming(owner)).length, 1);
+
+  // Outra pessoa com o ID do evento em mãos (botão forjado) não cancela.
+  assert.deepEqual(await cancellation.cancel(other, booking.id), { ok: false, reason: 'not_found' });
+  assert.equal((await upcoming(owner)).length, 1);
+
+  // "Não" mantém.
+  await cancellation.remember(owner, booking.id);
+  assert.match(await cancellation.answerPending({ identity: owner, text: 'não, pode manter', session: await sessions.getSession(owner) }), /continua marcado/);
+  assert.equal((await upcoming(owner)).length, 1);
+});
+
+test('a new booking proposal replaces a pending cancellation', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1010');
+  const cancellation = createCancellationService({ runtime, bookingService, sessionStore: sessions, customerTagFor: tagFor });
+  await book(identity, 'barba', future(6, 9));
+  const [booking] = await upcoming(identity);
+  await cancellation.remember(identity, booking.id);
+
+  let day = future(7, 0).startOf('day');
+  if (day.weekday === 7) day = day.plus({ days: 1 });
+  await answerWithAI({
+    identity, text: 'na verdade quero marcar sobrancelha', customerName: 'Ana', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions,
+    modelClient: scriptedModel([
+      () => toolCall('consultar_horarios', { service_id: 'sobrancelha', date: day.toFormat('dd/LL/yyyy') }),
+      (messages) => toolCall('selecionar_horario', { service_id: 'sobrancelha', start: lastToolResult(messages).slots[0].start }),
+      () => say('Confirma?'),
+    ]),
+  });
+  assert.equal((await sessions.getSession(identity)).pendingCancellation, null);
+  assert.equal(await cancellation.answerPending({ identity, text: 'sim', session: await sessions.getSession(identity) }), null);
+  assert.equal((await upcoming(identity)).length, 1);
+});

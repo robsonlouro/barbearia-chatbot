@@ -928,3 +928,17 @@ externalId` com `CUSTOMER_TAG_SECRET`. Sem a chave, não se deriva o ID nem se g
 **Correção (PR #10, `main`):** o prompt informa o dia da semana de hoje e lista os próximos 14 dias com dia da semana (`upcomingDaysTable`). Ele instrui a nunca calcular datas de cabeça e a citar sempre o dia da semana junto da data, para o cliente perceber um erro na hora. `parseDate` passou a entender "próxima sexta", "sexta que vem", "nesta sexta-feira" e "próximo sábado" (próxima ocorrência do dia). `test/date.test.js` fixa "agora" na segunda do incidente. 45 testes aprovados.
 
 **Princípio:** o modelo interpreta a intenção; o calendário é resolvido por código ou entregue pronto no contexto. **Pendente:** levar a tabela de dias para o prompt da branch de trabalho.
+
+### 11.45 Branch alinhada com a produção (10/11/2026)
+
+O que foi para o `main` nos PRs #8 a #10 foi trazido para esta branch dentro da arquitetura de runtime e capacidades:
+
+- **Capacidade `appointment.cancel`** (`src/business-config.js` e configuração da barbearia). Sem ela, as ferramentas `preparar_cancelamento` e `confirmar_cancelamento` não aparecem para o modelo, e `/meusagendamentos` lista sem botões.
+- **Agenda:** `cancelCustomerBooking({ customerTag, eventId }, runtime)` nos dois caminhos (Apps Script e Google API), com `BookingCancellationError` (`not_found`, `already_started`); `bookingService.cancelBooking` resolve o nome do serviço pelo catálogo do negócio. O registro auxiliar no Supabase é marcado `cancelled` com escopo de negócio (`markCancelled` no repositório).
+- **`src/cancellation.js`:** serviço único de cancelamento (`createCancellationService`) usado pelos botões, pela resposta digitada e pela IA, com trava por negócio e evento. Com pedido pendente (até 30 min), "sim" ou "não" explícitos são decididos antes da IA (seção 11.43).
+- **Proposta nova limpa o pedido de cancelamento**, na IA e no fluxo guiado.
+- **Datas:** tabela dos próximos 14 dias com dia da semana no prompt (`upcomingDaysTable(runtime, now)`), regra de nunca calcular datas de cabeça e `parseDate` com "próxima sexta", "sexta que vem" e variações (seção 11.44).
+- **Fallback do loop** sem falar em horário.
+- **Supabase auxiliar:** falha ao gravar `appointments` depois de o evento existir só vai para o log (mesma correção do PR #12 no `main`).
+
+**Testes:** `test/cancellation-flow.test.js` (ponta a ponta com o `Code.gs` real via HTTP e modelo falso: preparar pela conversa e cancelar com "sim, confirmo" sem o modelo; recusa no mesmo turno; botão forjado de outro cliente; "não" mantém; proposta nova invalida o pedido), `test/cancel-buttons.test.js`, casos novos em `test/date.test.js`, `test/apps-script.test.js` e `test/ai-confirmation.test.js`. 157 testes aprovados (Node 22 e 20). Mutações que removem a checagem da etiqueta, a exigência de turno anterior, a limpeza do pedido por proposta nova e a exigência de resposta explícita derrubam testes.

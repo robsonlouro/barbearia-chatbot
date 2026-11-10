@@ -15,7 +15,7 @@
       "Se a pessoa pedir vários serviços para dias diferentes, trate cada agendamento separadamente e deixe claro o que ainda não foi confirmado.",
       "Se perguntarem pelos próprios agendamentos, consulte-os antes de responder e mostre apenas os futuros; não invente agendamentos.",
       "Não avance para outro serviço antes de concluir ou cancelar o serviço atual.",
-      "Oriente a pessoa a usar /cancelar para cancelar o agendamento em andamento."
+      "Se a pessoa quiser cancelar ou desmarcar um horário já marcado, prepare o cancelamento e peça confirmação; nunca diga que algo foi cancelado sem o resultado da ferramenta."
     ]
   },
   "catalog": {
@@ -82,6 +82,7 @@
     "appointment.prepare",
     "appointment.confirm",
     "appointment.list",
+    "appointment.cancel",
     "human_handoff.request"
   ],
   "schedule": {

@@ -419,4 +419,17 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 
 ### Atualização de estado — datas por dia da semana (09/11/2026)
 
-**PR #9** mesclado (`595b952`). **PR #10** (`fix/weekday-dates-main` → `main`), mesclado (`579a88a`): o modelo calculava "próxima sexta" errado (10/11 e 17/11, duas terças). O prompt agora lista os próximos 14 dias com dia da semana e manda nunca calcular datas de cabeça. `parseDate` entende "próxima sexta", "sexta que vem" e variações. 45 testes aprovados. Detalhes: livro, seção 11.44. **Pendente:** portar a tabela de dias para o prompt da branch.
+**PR #9** mesclado (`595b952`). **PR #10** (`fix/weekday-dates-main` → `main`), mesclado (`579a88a`): o modelo calculava "próxima sexta" errado (10/11 e 17/11, duas terças). O prompt agora lista os próximos 14 dias com dia da semana e manda nunca calcular datas de cabeça. `parseDate` entende "próxima sexta", "sexta que vem" e variações. 45 testes aprovados. Detalhes: livro, seção 11.44. **Pendente:** portar a tabela de dias para o prompt da branch. *(Feito em 10/11/2026; ver abaixo.)*
+
+### Atualização de estado — fechamento do MVP (10/11/2026)
+
+**Branch alinhada com a produção:** cancelamento (capacidade `appointment.cancel`, `src/cancellation.js`), "sim/não" digitado decidido pelo sistema, tabela de dias no prompt, fallback do loop e registro auxiliar do Supabase. 157 testes aprovados. Detalhes: livro, seção 11.45.
+
+**PRs abertos no `main`:**
+- **PR #11** (`fix/webhook-hardening-main`): segredo do webhook obrigatório (24+ caracteres `A-Z a-z 0-9 _ -`), `onTimeout: 'return'` e deduplicação por `update_id`, iguais aos da branch. Antes do merge, conferir o formato do `TELEGRAM_WEBHOOK_SECRET` no Render; se for inválido, o deploy falha e a versão anterior continua no ar.
+- **PR #12** (`fix/supabase-best-effort-main`): falha no registro do Supabase não derruba um agendamento já criado na agenda. Pré-requisito para ligar o Supabase em produção.
+- **CI no `main`** (`ci/tests-main`, local): o push foi recusado porque o login do `gh` não tem o escopo `workflow`. A pessoa usuária precisa rodar `gh auth refresh -s workflow`.
+
+**Supabase em produção:** depende de um projeto novo e separado do de desenvolvimento, criado pela pessoa usuária, com `supabase/schema.sql` do `main` aplicado e `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` no Render. As migrações da branch serão aplicadas quando a produção migrar para a arquitetura nova.
+
+**Troca de segredos:** fica para o final, por decisão da pessoa usuária: `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET` do Apps Script (curto e exposto) junto com `GOOGLE_APPS_SCRIPT_SECRET`. Depois disso, apagar o `Code-completo.gs` local.

@@ -82,5 +82,20 @@ export function createBookingService({ runtime, calendar }) {
       }));
   }
 
-  return Object.freeze({ findServiceById, validateBookingDate, getAvailableSlots, isSlotAvailable, confirmBooking, listUpcomingBookings });
+  // Cancela um agendamento do cliente; a agenda confere a etiqueta e se ainda não começou.
+  async function cancelBooking({ customerTag, eventId }) {
+    if (!customerTag) throw new Error('A consulta de agendamentos não está configurada.');
+    if (typeof calendar.cancelCustomerBooking !== 'function') {
+      throw new Error('O adaptador de calendário não cancela agendamentos de clientes.');
+    }
+    const cancelled = await calendar.cancelCustomerBooking({ customerTag, eventId }, runtime);
+    return Object.freeze({
+      id: cancelled.id,
+      start: cancelled.start,
+      end: cancelled.end,
+      serviceName: findServiceById(cancelled.serviceId)?.name || 'Agendamento',
+    });
+  }
+
+  return Object.freeze({ findServiceById, validateBookingDate, getAvailableSlots, isSlotAvailable, confirmBooking, listUpcomingBookings, cancelBooking });
 }

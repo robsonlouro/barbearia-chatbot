@@ -32,3 +32,20 @@ test('resolves relative words against the injected clock', () => {
   assert.equal(parseDate('amanhã', runtime, at('2026-12-31T22:00')).toISODate(), '2027-01-01');
   assert.equal(parseDate('segunda', runtime, at('2026-11-09T10:00')).toISODate(), '2026-11-16');
 });
+
+test('resolves "próxima sexta" and similar to the next occurrence of the weekday', () => {
+  // Segunda, 09/11/2026: em produção, "próxima sexta" virou 10/11 (uma terça) no texto do modelo.
+  for (const text of ['sexta', 'próxima sexta', 'na próxima sexta-feira', 'sexta que vem', 'nesta sexta', 'Próxima Sexta Feira']) {
+    assert.equal(parseDate(text, runtime, at('2026-11-09T12:00'))?.toISODate(), '2026-11-13', text);
+  }
+  assert.equal(parseDate('próximo sábado', runtime, at('2026-11-09T12:00')).toISODate(), '2026-11-14');
+  assert.equal(parseDate('proxima semana', runtime, at('2026-11-09T12:00')), null);
+});
+
+test('gives the model a table of upcoming days with weekdays', async () => {
+  process.env.TELEGRAM_BOT_TOKEN ||= 'test-token';
+  const { upcomingDaysTable } = await import('../src/ai.js');
+  const table = upcomingDaysTable(runtime, DateTime.fromISO('2026-11-09T12:00', { zone: runtime.timezone }), 7);
+  assert.match(table, /^segunda-feira 09\/11\/2026 \(hoje\); terça-feira 10\/11\/2026 \(amanhã\);/);
+  assert.match(table, /sexta-feira 13\/11\/2026/);
+});

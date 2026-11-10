@@ -5,6 +5,7 @@ const supportedCapabilities = new Set([
   'appointment.prepare',
   'appointment.confirm',
   'appointment.list',
+  'appointment.cancel',
   'human_handoff.request',
 ]);
 

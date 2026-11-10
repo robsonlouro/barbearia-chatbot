@@ -2,7 +2,7 @@ import { google } from 'googleapis';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import { defaultBusinessRuntime } from './business.js';
-import { upsertAppointment } from './db.js';
+import { upsertAppointment, markAppointmentCancelled } from './db.js';
 import { insertGoogleCalendarEvent } from './google-calendar-idempotency.js';
 
 function getCalendar() {
@@ -84,7 +84,7 @@ export async function createBooking({ service, start, customerName, chatId, idem
     if (idempotencyKey && booking.idempotencyKey !== idempotencyKey) {
       throw new Error('O Apps Script não confirmou a chave idempotente da reserva.');
     }
-    await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: booking.id, idempotencyKey });
+    await recordAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: booking.id, idempotencyKey });
     return booking;
   }
   const calendar = getCalendar();
@@ -101,8 +101,66 @@ export async function createBooking({ service, start, customerName, chatId, idem
       extendedProperties: { private: { serviceId: service.id, ...(customerTag ? { customerTag } : {}) } },
     },
   });
-  await upsertAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: event.id, idempotencyKey });
+  await recordAppointment({ businessId: runtime.businessId, chatId, customerName, service, start, end, calendarEventId: event.id, idempotencyKey });
   return { id: event.id, htmlLink: event.htmlLink };
+}
+
+// A agenda é a fonte da verdade e o evento já foi criado: uma falha no registro
+// auxiliar do Supabase (indisponível, ou horário ainda marcado lá porque o barbeiro
+// apagou o evento direto na agenda) não pode fazer o cliente achar que não marcou.
+async function recordAppointment(appointment) {
+  try {
+    await upsertAppointment(appointment);
+  } catch (error) {
+    console.error('Falha ao registrar agendamento no Supabase (o evento está na agenda):', error?.message);
+  }
+}
+
+// not_found cobre tanto evento inexistente quanto evento de outra pessoa.
+export class BookingCancellationError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = 'BookingCancellationError';
+    this.code = code;
+  }
+}
+
+// Cancela um agendamento futuro do próprio cliente; a etiqueta é conferida na agenda.
+export async function cancelCustomerBooking({ customerTag, eventId }, runtime = defaultBusinessRuntime) {
+  if (!/^[0-9a-f]{64}$/.test(String(customerTag || ''))) throw new Error('customerTag inválido.');
+  if (!eventId) throw new BookingCancellationError('not_found');
+  let cancelled;
+  if (config.appsScriptUrl) {
+    try {
+      cancelled = (await appsScriptRequest({ action: 'cancelCustomerBooking', customerTag, eventId: String(eventId) })).event;
+    } catch (error) {
+      if (['not_found', 'already_started'].includes(error.message)) throw new BookingCancellationError(error.message);
+      throw error;
+    }
+  } else {
+    const calendar = getCalendar();
+    let event;
+    try {
+      event = (await calendar.events.get({ calendarId: config.calendarId, eventId: String(eventId) })).data;
+    } catch (error) {
+      if ([404, 410].includes(error?.code ?? error?.status)) throw new BookingCancellationError('not_found');
+      throw error;
+    }
+    if (event.status === 'cancelled' || event.extendedProperties?.private?.customerTag !== customerTag) throw new BookingCancellationError('not_found');
+    const start = event.start.dateTime || event.start.date;
+    if (DateTime.fromISO(start) <= DateTime.now()) throw new BookingCancellationError('already_started');
+    await calendar.events.delete({ calendarId: config.calendarId, eventId: event.id });
+    cancelled = { id: event.id, start, end: event.end.dateTime || event.end.date, serviceId: event.extendedProperties?.private?.serviceId };
+  }
+  // Registro auxiliar: a agenda já foi alterada, então uma falha aqui só é registrada.
+  await markAppointmentCancelled({ businessId: runtime.businessId, calendarEventId: cancelled.id })
+    .catch((error) => console.error('Falha ao marcar cancelamento no Supabase:', error?.message));
+  return {
+    id: cancelled.id,
+    start: DateTime.fromISO(cancelled.start, { zone: runtime.timezone }),
+    end: DateTime.fromISO(cancelled.end, { zone: runtime.timezone }),
+    serviceId: cancelled.serviceId || null,
+  };
 }
 
 // Eventos futuros de um cliente, encontrados pela etiqueta HMAC nas propriedades privadas.

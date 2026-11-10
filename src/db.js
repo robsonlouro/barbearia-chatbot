@@ -35,3 +35,8 @@ export async function upsertAppointment({
     idempotencyKey,
   });
 }
+
+export async function markAppointmentCancelled({ businessId = BUSINESS.id, calendarEventId }) {
+  if (!appointmentRepository) return;
+  await appointmentRepository.markCancelled({ businessId, calendarEventId });
+}

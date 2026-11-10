@@ -41,5 +41,16 @@ export function createSupabaseAppointmentRepository(client) {
     return data;
   }
 
-  return Object.freeze({ upsert });
+  // Marca como cancelado o registro de um evento apagado da agenda.
+  async function markCancelled({ businessId, calendarEventId }) {
+    if (!calendarEventId) return;
+    const { error } = await client
+      .from('appointments')
+      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('business_id', requireText(businessId, 'businessId'))
+      .eq('google_event_id', calendarEventId);
+    if (error) throw new Error(`Supabase appointments (cancel): ${error.message}`);
+  }
+
+  return Object.freeze({ upsert, markCancelled });
 }
