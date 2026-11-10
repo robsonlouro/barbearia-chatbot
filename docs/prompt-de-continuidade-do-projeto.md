@@ -428,7 +428,7 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 **PRs abertos no `main`:**
 - **PR #11** (`fix/webhook-hardening-main`): segredo do webhook obrigatório (24+ caracteres `A-Z a-z 0-9 _ -`), `onTimeout: 'return'` e deduplicação por `update_id`, iguais aos da branch. Antes do merge, conferir o formato do `TELEGRAM_WEBHOOK_SECRET` no Render; se for inválido, o deploy falha e a versão anterior continua no ar.
 - **PR #12** (`fix/supabase-best-effort-main`): falha no registro do Supabase não derruba um agendamento já criado na agenda. Pré-requisito para ligar o Supabase em produção.
-- **CI no `main`** (`ci/tests-main`, local): o push foi recusado porque o login do `gh` não tem o escopo `workflow`. A pessoa usuária precisa rodar `gh auth refresh -s workflow`.
+- **PR #13** (`ci/tests-main`): CI no `main` (Node 20 e 22). Como o token do `gh` não tem o escopo `workflow`, o arquivo foi criado pela interface web do GitHub. O CI passou no próprio PR.
 
 **Supabase em produção:** depende de um projeto novo e separado do de desenvolvimento, criado pela pessoa usuária, com `supabase/schema.sql` do `main` aplicado e `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` no Render. As migrações da branch serão aplicadas quando a produção migrar para a arquitetura nova.
 
