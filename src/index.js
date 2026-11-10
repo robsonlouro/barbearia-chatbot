@@ -1,4 +1,4 @@
-import { Bot, InlineKeyboard, webhookCallback } from 'grammy';
+import { Bot, InlineKeyboard } from 'grammy';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
@@ -12,12 +12,15 @@ import { cancelListKeyboard, cancelConfirmKeyboard, cancellationErrorMessage, CA
 import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { answerWithAI } from './ai.js';
 import { safeError } from './log-safety.js';
+import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler } from './webhook-security.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
 
 // Um segundo toque em "Confirmar" enquanto o primeiro grava não cria outro evento.
 const confirmingChats = new Set();
 
 const bot = new Bot(config.telegramToken);
+// O Telegram reenvia a atualização quando a resposta demora (instância acordando no Render).
+bot.use(ignoreRepeatedUpdates());
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
 const dateKeyboard = () => new InlineKeyboard().text('Hoje', 'date:hoje').text('Amanhã', 'date:amanha');
 
@@ -244,18 +247,16 @@ if (process.env.POLLING === 'true') {
 } else {
   const port = Number(process.env.PORT || 3000);
   const webhookPath = '/telegram/webhook';
-  const handleUpdate = webhookCallback(bot, 'http');
+  // Falha fechada: sem segredo real, qualquer um poderia forjar atualizações.
+  // Se o processo não sobe, o Render mantém a versão anterior no ar.
+  const webhookSecret = validateWebhookSecret(process.env.TELEGRAM_WEBHOOK_SECRET);
+  const handleUpdate = createTelegramWebhookHandler(bot, { secret: webhookSecret });
   const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('Barbearia chatbot online');
     }
     if (req.method === 'POST' && req.url === webhookPath) {
-      const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-      const receivedSecret = req.headers['x-telegram-bot-api-secret-token'];
-      if (expectedSecret && receivedSecret !== expectedSecret) {
-        res.writeHead(401); return res.end('unauthorized');
-      }
       return handleUpdate(req, res);
     }
     res.writeHead(404); return res.end('not found');
@@ -265,7 +266,7 @@ if (process.env.POLLING === 'true') {
     const baseUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
     if (baseUrl) {
       try {
-        await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined });
+        await bot.api.setWebhook(`${baseUrl}${webhookPath}`, { secret_token: webhookSecret });
         console.log(`Webhook registrado em ${baseUrl}${webhookPath}`);
       } catch (error) { console.error('Falha ao registrar webhook:', safeError(error)); }
     } else {
