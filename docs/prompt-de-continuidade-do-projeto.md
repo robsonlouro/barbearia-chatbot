@@ -415,4 +415,4 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 
 **Antes do merge:** publicar nova versão do Apps Script com `cancelCustomerBooking`, mantendo `APP_SECRET` e `CALENDAR_ID`. **Pendente:** portar o cancelamento para esta branch como capacidade `appointment.cancel`.
 
-**PR #9** (`fix/typed-cancel-main` → `main`), não mesclado: "sim"/"não" digitados a um pedido de cancelamento são decididos pelo sistema antes da IA (a IA repetia `preparar_cancelamento`); proposta nova de agendamento limpa o pedido. 42 testes aprovados. Detalhes: livro, seção 11.43.
+**PR #9** (`fix/typed-cancel-main` → `main`), mesclado (`595b952`): "sim"/"não" digitados a um pedido de cancelamento são decididos pelo sistema antes da IA (a IA repetia `preparar_cancelamento`); proposta nova de agendamento limpa o pedido. 42 testes aprovados. Detalhes: livro, seção 11.43.
