@@ -22,3 +22,11 @@ export async function upsertAppointment({ chatId, customerName, service, start, 
   if (error) throw new Error(`Supabase appointments: ${error.message}`);
   return data;
 }
+
+export async function markAppointmentCancelled(calendarEventId) {
+  if (!supabase || !calendarEventId) return;
+  const { error } = await supabase.from('appointments')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('google_event_id', calendarEventId);
+  if (error) throw new Error(`Supabase appointments: ${error.message}`);
+}
