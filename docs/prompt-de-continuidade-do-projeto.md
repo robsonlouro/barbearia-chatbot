@@ -416,3 +416,7 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 **Antes do merge:** publicar nova versão do Apps Script com `cancelCustomerBooking`, mantendo `APP_SECRET` e `CALENDAR_ID`. **Pendente:** portar o cancelamento para esta branch como capacidade `appointment.cancel`.
 
 **PR #9** (`fix/typed-cancel-main` → `main`), mesclado (`595b952`): "sim"/"não" digitados a um pedido de cancelamento são decididos pelo sistema antes da IA (a IA repetia `preparar_cancelamento`); proposta nova de agendamento limpa o pedido. 42 testes aprovados. Detalhes: livro, seção 11.43.
+
+### Atualização de estado — datas por dia da semana (09/11/2026)
+
+**PR #9** mesclado (`595b952`). **PR #10** (`fix/weekday-dates-main` → `main`), não mesclado: o modelo calculava "próxima sexta" errado (10/11 e 17/11, duas terças). O prompt agora lista os próximos 14 dias com dia da semana e manda nunca calcular datas de cabeça. `parseDate` entende "próxima sexta", "sexta que vem" e variações. 45 testes aprovados. Detalhes: livro, seção 11.44. **Pendente:** portar a tabela de dias para o prompt da branch.
