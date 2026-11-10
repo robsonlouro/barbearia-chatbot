@@ -29,7 +29,11 @@ export function parseDate(text) {
     'sabado-feira': 6,
     sab: 6,
   };
-  const weekdayText = value.replace(/^(na|no|em)\s+/, '').replace(/\s+(feira|feiras)$/, '');
+  // "na próxima sexta", "sexta que vem", "nesta sexta-feira": a próxima ocorrência do dia.
+  const weekdayText = value
+    .replace(/^(?:(?:na|no|em|nesta|nessa|neste|nesse|esta|essa|este|esse|a|o|proxima|proximo)\s+)+/, '')
+    .replace(/\s+(?:que vem|agora)$/, '')
+    .replace(/\s+(feira|feiras)$/, '');
   const weekday = weekdayNames[weekdayText];
   if (weekday) {
     const daysAhead = (weekday - now.weekday + 7) % 7 || 7;
