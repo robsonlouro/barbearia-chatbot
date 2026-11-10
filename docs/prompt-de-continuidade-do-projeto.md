@@ -419,4 +419,4 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 
 ### Atualização de estado — datas por dia da semana (09/11/2026)
 
-**PR #9** mesclado (`595b952`). **PR #10** (`fix/weekday-dates-main` → `main`), não mesclado: o modelo calculava "próxima sexta" errado (10/11 e 17/11, duas terças). O prompt agora lista os próximos 14 dias com dia da semana e manda nunca calcular datas de cabeça. `parseDate` entende "próxima sexta", "sexta que vem" e variações. 45 testes aprovados. Detalhes: livro, seção 11.44. **Pendente:** portar a tabela de dias para o prompt da branch.
+**PR #9** mesclado (`595b952`). **PR #10** (`fix/weekday-dates-main` → `main`), mesclado (`579a88a`): o modelo calculava "próxima sexta" errado (10/11 e 17/11, duas terças). O prompt agora lista os próximos 14 dias com dia da semana e manda nunca calcular datas de cabeça. `parseDate` entende "próxima sexta", "sexta que vem" e variações. 45 testes aprovados. Detalhes: livro, seção 11.44. **Pendente:** portar a tabela de dias para o prompt da branch.
