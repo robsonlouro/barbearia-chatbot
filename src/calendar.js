@@ -64,6 +64,17 @@ export function buildSlots(day, duration, busyEvents) {
   return slots;
 }
 
+// A agenda é a fonte da verdade e o evento já foi criado: uma falha no registro
+// auxiliar do Supabase (indisponível, ou horário ainda marcado lá porque o barbeiro
+// apagou o evento direto na agenda) não pode fazer o cliente achar que não marcou.
+async function recordAppointment(appointment) {
+  try {
+    await upsertAppointment(appointment);
+  } catch (error) {
+    console.error('Falha ao registrar agendamento no Supabase (o evento está na agenda):', error?.message);
+  }
+}
+
 // O ID do contato não vai para a agenda: a etiqueta HMAC liga o evento ao cliente.
 const bookingDescription = (customerName) => `Agendamento criado pelo assistente virtual. Cliente: ${customerName}.`;
 
@@ -79,7 +90,7 @@ export async function createBooking({ service, start, customerName, chatId, cust
       serviceId: service.id,
       ...(customerTag ? { customerTag } : {}),
     });
-    await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: booking.id });
+    await recordAppointment({ chatId, customerName, service, start, end, calendarEventId: booking.id });
     return booking;
   }
   const calendar = getCalendar();
@@ -93,7 +104,7 @@ export async function createBooking({ service, start, customerName, chatId, cust
       extendedProperties: { private: { serviceId: service.id, ...(customerTag ? { customerTag } : {}) } },
     },
   });
-  await upsertAppointment({ chatId, customerName, service, start, end, calendarEventId: response.data.id });
+  await recordAppointment({ chatId, customerName, service, start, end, calendarEventId: response.data.id });
   return { id: response.data.id, htmlLink: response.data.htmlLink };
 }
 
