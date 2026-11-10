@@ -443,3 +443,11 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 **Merges de 10/11/2026:** #13 (CI, `2e5b87e`), #11 (webhook, `5123ffe`; o bot subiu e registrou o webhook com o segredo validado) e #12 (Supabase best-effort, `97fb1f1`). O CI do #12 falhou no Node 20: o `supabase-js` exige WebSocket nativo ("Node.js detected but native WebSocket not found"). O Render usa o padrão Node 24.22.1, então a produção não foi afetada. **PR #14** (`chore/node-22-main`) fixa `engines.node >=22` e muda a matriz do CI para [22, 24]; o CI passou. Esta branch recebeu o mesmo `engines`; o workflow dela ainda roda Node 20 e precisa de edição pela web, porque o token do `gh` não tem o escopo `workflow`.
 
 **botzinho pausado** no Supabase (reativável por até 1 ano), para liberar a vaga do projeto de produção.
+
+### Atualização de estado — Supabase em produção (10/11/2026, noite)
+
+- **PR #14 mesclado** (`c7b14c8`): `engines.node >=22` e CI em Node 22 e 24. CI do `main` verde; deploy no ar às 20:10.
+- **Projeto Supabase de produção criado** pela pessoa usuária, separado do `barbearia-chatbot-dev`. Recebeu o `supabase/schema.sql` do **`main`** (tabelas com `telegram_chat_id` como chave). `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` cadastradas no Render; deploy das 19:51 subiu sem erros.
+- **Não aplicar** o `schema.sql` da branch nesse projeto antes da migração da produção para a arquitetura nova; quando ela acontecer, usar as migrações e o postflight da branch.
+- **Pendente:** confirmar que a sessão sobrevive a um deploy (conversa iniciada antes, continuada depois) e que `conversation_sessions` recebe linhas; testes manuais do cancelamento digitado (PR #9) e das datas (PR #10); Node do workflow da branch (editar pela web); troca de segredos e remoção do `Code-completo.gs` local.
+- **Dica operacional:** o `!` do Claude Code nesta máquina roda Bash; o `gh` é chamado como `"/c/Program Files/GitHub CLI/gh.exe"`.

@@ -942,3 +942,14 @@ O que foi para o `main` nos PRs #8 a #10 foi trazido para esta branch dentro da 
 - **Supabase auxiliar:** falha ao gravar `appointments` depois de o evento existir só vai para o log (mesma correção do PR #12 no `main`).
 
 **Testes:** `test/cancellation-flow.test.js` (ponta a ponta com o `Code.gs` real via HTTP e modelo falso: preparar pela conversa e cancelar com "sim, confirmo" sem o modelo; recusa no mesmo turno; botão forjado de outro cliente; "não" mantém; proposta nova invalida o pedido), `test/cancel-buttons.test.js`, casos novos em `test/date.test.js`, `test/apps-script.test.js` e `test/ai-confirmation.test.js`. 157 testes aprovados (Node 22 e 20). Mutações que removem a checagem da etiqueta, a exigência de turno anterior, a limpeza do pedido por proposta nova e a exigência de resposta explícita derrubam testes.
+
+### 11.46 Supabase ligado em produção (10/11/2026)
+
+A produção passou a guardar sessões no Supabase, para que um deploy ou a hibernação do plano gratuito do Render não apague conversas em andamento. Ordem seguida:
+
+1. **Supabase auxiliar não derruba agendamento** (PR #12): falha ao gravar `appointments` depois de o evento existir só vai para o log.
+2. **Node 22 ou superior** (PR #14): o `supabase-js` exige WebSocket nativo; no Node 20 a criação do cliente falha com "native WebSocket not found". O `package.json` declara `engines` e o CI testa em 22 e 24.
+3. **Projeto separado do desenvolvimento**, com o `schema.sql` do `main`. O banco de desenvolvimento usa o schema da branch; os dois não são intercambiáveis.
+4. **Chaves só no Render** (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`); a chave `anon`/`publishable` não serve, porque as tabelas têm RLS sem políticas.
+
+Erro comum no SQL Editor: colar o caminho `supabase/schema.sql` em vez do conteúdo do arquivo gera `syntax error at or near "supabase"`.
