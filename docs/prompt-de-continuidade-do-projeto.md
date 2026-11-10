@@ -439,3 +439,7 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 **Classificador de confirmação por IA:** descartado por decisão da pessoa usuária, seguindo a recomendação. O sim/não digitado já é decidido pelo sistema, e um classificador acrescentaria custo e risco de confirmação falsa.
 
 **Limite do Supabase gratuito:** a organização tem 2 projetos (`barbearia-chatbot-dev` e `botzinho`), que é o máximo de projetos ativos no plano gratuito. O projeto de produção exige pausar ou remover um deles, ou mudar de plano.
+
+**Merges de 10/11/2026:** #13 (CI, `2e5b87e`), #11 (webhook, `5123ffe`; o bot subiu e registrou o webhook com o segredo validado) e #12 (Supabase best-effort, `97fb1f1`). O CI do #12 falhou no Node 20: o `supabase-js` exige WebSocket nativo ("Node.js detected but native WebSocket not found"). O Render usa o padrão Node 24.22.1, então a produção não foi afetada. **PR #14** (`chore/node-22-main`) fixa `engines.node >=22` e muda a matriz do CI para [22, 24]; o CI passou. Esta branch recebeu o mesmo `engines`; o workflow dela ainda roda Node 20 e precisa de edição pela web, porque o token do `gh` não tem o escopo `workflow`.
+
+**botzinho pausado** no Supabase (reativável por até 1 ano), para liberar a vaga do projeto de produção.
