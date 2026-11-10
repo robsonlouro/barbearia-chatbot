@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { SERVICES } from './services.js';
 import { isExplicitConfirmation, isExplicitCancellation } from './confirmation.js';
-import { cancellationErrorMessage } from './cancel-buttons.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings, cancelCustomerBooking, BookingCancellationError } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings } from './calendar.js';
+import { activeCancellation, rememberPendingCancellation, cancelBookingFor, cancellationFailureText } from './cancellation.js';
 import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { safeError } from './log-safety.js';
@@ -86,16 +86,6 @@ const tools = [
   },
 ];
 
-// Um pedido de cancelamento vale por 30 minutos; depois disso, prepara de novo.
-const CANCELLATION_TTL_MINUTES = 30;
-
-function activeCancellation(session) {
-  const pending = session?.pendingCancellation;
-  if (!pending?.eventId || !pending.preparedAt) return null;
-  const age = DateTime.now().diff(DateTime.fromISO(pending.preparedAt), 'minutes').minutes;
-  return age >= 0 && age <= CANCELLATION_TTL_MINUTES ? pending : null;
-}
-
 const describeBooking = (booking) => ({ service: booking.serviceName, date: formatDate(booking.start), start: formatTime(booking.start), end: formatTime(booking.end) });
 
 function serviceById(id) { return SERVICES.find((service) => service.id === id); }
@@ -130,7 +120,8 @@ async function executeTool(name, args, { chatId, customerName, session, userText
       if (sameSlot) return { ok: false, alreadyBookedByCustomer: true, message: `A pessoa cliente já tem ${sameSlot.serviceName} marcado neste horário (${formatDate(sameSlot.start)} às ${formatTime(sameSlot.start)}). Não marque de novo.` };
       return { ok: false, message: 'Esse horário não está mais disponível. Consulte os horários novamente.' };
     }
-    await saveSession(chatId, { ...session, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID() });
+    // Uma proposta nova substitui um pedido de cancelamento: "sim" passa a valer para ela.
+    await saveSession(chatId, { ...(await getSession(chatId)), step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID(), pendingCancellation: null });
     return { ok: true, service: service.name, date: formatDate(start), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price };
   }
 
@@ -174,7 +165,7 @@ async function executeTool(name, args, { chatId, customerName, session, userText
       effects.showCancelOptions = true;
       return { ok: true, needsChoice: true, bookings: bookings.map((item) => ({ booking_id: item.id, ...describeBooking(item) })), message: 'Pergunte qual agendamento a pessoa quer cancelar. Logo após a sua resposta, o bot mostra a lista com um botão de cancelar em cada um. Não diga que algo foi cancelado.' };
     }
-    await saveSession(chatId, { ...(await getSession(chatId)), pendingCancellation: { eventId: booking.id, preparedAt: DateTime.now().toISO() } });
+    await rememberPendingCancellation(chatId, booking.id);
     effects.cancelPrompt = { eventId: booking.id };
     return { ok: true, booking: describeBooking(booking), message: 'Mostre o agendamento e pergunte se a pessoa confirma o cancelamento. Sua resposta vai com os botões "Sim, cancelar" e "Manter"; ela também pode responder por escrito. Nada foi cancelado ainda.' };
   }
@@ -184,17 +175,9 @@ async function executeTool(name, args, { chatId, customerName, session, userText
     const pending = activeCancellation(session);
     if (!pending) return { ok: false, message: 'Não há cancelamento preparado. Use preparar_cancelamento e pergunte se a pessoa confirma.' };
     if (!isExplicitCancellation(userText)) return { ok: false, message: 'A confirmação precisa ser explícita. Pergunte se a pessoa confirma o cancelamento.' };
-    const tag = telegramCustomerTag(chatId);
-    if (!tag) return { ok: false, message: 'O cancelamento não está disponível agora.' };
-    try {
-      const cancelled = await cancelCustomerBooking(tag, pending.eventId);
-      await saveSession(chatId, { ...(await getSession(chatId)), pendingCancellation: null });
-      return { ok: true, cancelled: describeBooking(cancelled), message: 'Agendamento cancelado na agenda. Confirme isso para a pessoa.' };
-    } catch (error) {
-      if (!(error instanceof BookingCancellationError)) throw error;
-      await saveSession(chatId, { ...(await getSession(chatId)), pendingCancellation: null });
-      return { ok: false, message: cancellationErrorMessage(error.code) };
-    }
+    const result = await cancelBookingFor(chatId, pending.eventId);
+    if (!result.ok) return { ok: false, message: cancellationFailureText(result.reason) };
+    return { ok: true, cancelled: describeBooking(result.cancelled), message: 'Agendamento cancelado na agenda. Confirme isso para a pessoa.' };
   }
 
   return { ok: false, message: 'Ferramenta desconhecida.' };

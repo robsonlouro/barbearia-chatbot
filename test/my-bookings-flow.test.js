@@ -39,6 +39,11 @@ const server = createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
+// Sessões locais isoladas por execução: store.js grava em ./.data relativo ao diretório atual.
+const { mkdtempSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join } = await import('node:path');
+process.chdir(mkdtempSync(join(tmpdir(), 'barbearia-test-')));
 process.env.TELEGRAM_BOT_TOKEN ||= 'test-token';
 process.env.GOOGLE_APPS_SCRIPT_URL = `http://127.0.0.1:${server.address().port}/`;
 process.env.GOOGLE_APPS_SCRIPT_SECRET = SCRIPT_SECRET;
@@ -155,5 +160,61 @@ test('does not cancel in the same turn it prepared, nor without preparing', asyn
     (messages) => { result = lastToolResult(messages); return say('Confirma?'); },
   ]);
   assert.equal(result.ok, false);
+  assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
+});
+
+// Conversa real de produção: a IA preparou o pedido, mas a cada "sim" preparava de novo.
+// A resposta digitada agora é decidida pelo sistema, sem passar pela IA.
+test('a typed yes to a prepared cancellation cancels without asking the model', async () => {
+  const { answerWithAI } = await import('../src/ai.js');
+  const { getSession } = await import('../src/store.js');
+  const { answerPendingCancellation } = await import('../src/cancellation.js');
+  const chatId = '999';
+  const day = DateTime.now().setZone('America/Sao_Paulo').plus({ days: 5 }).set({ hour: 10, minute: 30, second: 0, millisecond: 0 });
+  await createBooking({ service: SERVICES.find((s) => s.id === 'corte'), start: day, customerName: 'Rob', chatId, customerTag: telegramCustomerTag(chatId) });
+
+  await answerWithAI({ chatId, text: 'quero cancelar', customerName: 'Rob', session: await getSession(chatId), client: scriptedModel([
+    () => toolCall('preparar_cancelamento'),
+    () => say('Você confirma o cancelamento?'),
+  ]) });
+  assert.ok((await getSession(chatId)).pendingCancellation);
+
+  // Mensagens que não são sim/não seguem para a IA.
+  assert.equal(await answerPendingCancellation({ chatId, text: 'qual o horário mesmo?', session: await getSession(chatId) }), null);
+
+  const reply = await answerPendingCancellation({ chatId, text: 'sim, confirmo', session: await getSession(chatId) });
+  assert.match(reply, /Agendamento cancelado/);
+  assert.deepEqual(await listUpcomingBookings(telegramCustomerTag(chatId)), []);
+  const session = await getSession(chatId);
+  assert.equal(session.pendingCancellation, null);
+  assert.equal(session.history.at(-1).content, reply);
+
+  // Sem pedido pendente, "sim" não cancela nada e segue para a IA.
+  assert.equal(await answerPendingCancellation({ chatId, text: 'sim', session }), null);
+});
+
+test('a typed no keeps the booking, and a new booking proposal replaces the request', async () => {
+  const { answerWithAI } = await import('../src/ai.js');
+  const { getSession } = await import('../src/store.js');
+  const { answerPendingCancellation, rememberPendingCancellation } = await import('../src/cancellation.js');
+  const chatId = '1010';
+  const day = DateTime.now().setZone('America/Sao_Paulo').plus({ days: 6 }).set({ hour: 9, minute: 0, second: 0, millisecond: 0 });
+  await createBooking({ service: SERVICES.find((s) => s.id === 'barba'), start: day, customerName: 'Ana', chatId, customerTag: telegramCustomerTag(chatId) });
+  const [booking] = await listUpcomingBookings(telegramCustomerTag(chatId));
+
+  await rememberPendingCancellation(chatId, booking.id);
+  assert.match(await answerPendingCancellation({ chatId, text: 'não, pode manter', session: await getSession(chatId) }) ?? '', /continua marcado/);
+  assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
+
+  // Depois de pedir para cancelar, a pessoa escolhe um horário novo: o "sim" seguinte é da proposta.
+  await rememberPendingCancellation(chatId, booking.id);
+  const slotDay = day.plus({ days: 1 }).startOf('day');
+  await answerWithAI({ chatId, text: 'na verdade quero marcar sobrancelha', customerName: 'Ana', session: await getSession(chatId), client: scriptedModel([
+    () => toolCall('consultar_horarios', { service_id: 'sobrancelha', date: slotDay.toFormat('dd/LL/yyyy') }),
+    (messages) => toolCall('selecionar_horario', { service_id: 'sobrancelha', start: lastToolResult(messages).slots[0].start }),
+    () => say('Confirma?'),
+  ]) });
+  assert.equal((await getSession(chatId)).pendingCancellation, null);
+  assert.equal(await answerPendingCancellation({ chatId, text: 'sim', session: await getSession(chatId) }), null);
   assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
 });
