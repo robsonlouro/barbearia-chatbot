@@ -46,6 +46,21 @@ export function isExplicitConfirmation(text) {
   return value !== null && CONFIRMATION_PATTERN.test(value);
 }
 
+// Respostas negativas a "Confirma o cancelamento?".
+const KEEP_PHRASES = [
+  'nao', 'n', 'manter', 'pode manter', 'mantem', 'mantenha', 'mantem sim', 'deixa', 'pode deixar', 'deixa quieto', 'deixa assim',
+  'nao cancela', 'nao cancele', 'nao precisa', 'nao quero', 'nao quero cancelar', 'desisti', 'esquece',
+];
+const KEEP_PATTERN = new RegExp(
+  `^(?:(?:${phrasePattern(COURTESY_PHRASES)})\\s+)*(?:${phrasePattern(KEEP_PHRASES)})` +
+  `(?:\\s+(?:${phrasePattern([...KEEP_PHRASES, ...COURTESY_PHRASES])}))*$`,
+);
+
+export function isExplicitKeep(text) {
+  const value = normalizeAnswer(text);
+  return value !== null && KEEP_PATTERN.test(value);
+}
+
 export function isExplicitCancellation(text) {
   const value = normalizeAnswer(text);
   return value !== null && CANCELLATION_PATTERN.test(value);

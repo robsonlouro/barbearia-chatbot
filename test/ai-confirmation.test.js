@@ -83,3 +83,12 @@ test('accepts explicit answers to a cancellation question and nothing else', asy
   // "pode cancelar" nunca confirma um agendamento novo.
   assert.equal(isExplicitConfirmation('pode cancelar'), false);
 });
+
+test('recognizes a clear refusal to cancel', async () => {
+  const { isExplicitKeep, isExplicitCancellation } = await import('../src/confirmation.js');
+  for (const text of ['não', 'Não, pode manter', 'manter', 'deixa quieto', 'não quero cancelar', 'esquece']) {
+    assert.equal(isExplicitKeep(text), true, text);
+    assert.equal(isExplicitCancellation(text), false, text);
+  }
+  for (const text of ['não sei', 'manter?', 'sim']) assert.equal(isExplicitKeep(text), false, text);
+});

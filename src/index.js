@@ -6,7 +6,8 @@ import { config } from './config.js';
 import { SERVICES, findService } from './services.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { parseDate, formatDate, formatTime } from './date.js';
-import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings, cancelCustomerBooking, BookingCancellationError } from './calendar.js';
+import { listBusyEvents, buildSlots, createBooking, listUpcomingBookings } from './calendar.js';
+import { rememberPendingCancellation, forgetPendingCancellation, cancelBookingFor, cancellationFailureText, cancelledText, answerPendingCancellation } from './cancellation.js';
 import { cancelListKeyboard, cancelConfirmKeyboard, cancellationErrorMessage, CANCEL_ASK_PATTERN, CANCEL_YES_PATTERN, CANCEL_KEEP } from './cancel-buttons.js';
 import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { answerWithAI } from './ai.js';
@@ -15,8 +16,6 @@ import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurr
 
 // Um segundo toque em "Confirmar" enquanto o primeiro grava não cria outro evento.
 const confirmingChats = new Set();
-// Idem para o toque duplo em "Sim, cancelar".
-const cancellingEvents = new Set();
 
 const bot = new Bot(config.telegramToken);
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
@@ -66,7 +65,7 @@ bot.callbackQuery(CANCEL_ASK_PATTERN, async (ctx) => {
     await ctx.answerCallbackQuery();
     if (!booking) return ctx.reply(cancellationErrorMessage('not_found'));
     // Permite responder "pode cancelar" por escrito em vez de tocar no botão.
-    await saveSession(ctx.chat.id, { ...(await getSession(ctx.chat.id)), pendingCancellation: { eventId: booking.id, preparedAt: DateTime.now().toISO() } });
+    await rememberPendingCancellation(ctx.chat.id, booking.id);
     return ctx.reply(`Cancelar este agendamento?\n\n${bookingLine(booking)}`, { reply_markup: cancelConfirmKeyboard(booking.id) });
   } catch (error) {
     console.error('Falha ao preparar cancelamento:', safeError(error));
@@ -75,11 +74,6 @@ bot.callbackQuery(CANCEL_ASK_PATTERN, async (ctx) => {
   }
 });
 
-async function forgetPendingCancellation(chatId) {
-  const session = await getSession(chatId);
-  if (session.pendingCancellation) await saveSession(chatId, { ...session, pendingCancellation: null });
-}
-
 bot.callbackQuery(CANCEL_KEEP, async (ctx) => {
   await forgetPendingCancellation(ctx.chat.id);
   await ctx.answerCallbackQuery({ text: 'Agendamento mantido.' });
@@ -87,30 +81,17 @@ bot.callbackQuery(CANCEL_KEEP, async (ctx) => {
 });
 
 bot.callbackQuery(CANCEL_YES_PATTERN, async (ctx) => {
-  const eventId = ctx.match[1];
-  if (cancellingEvents.has(eventId)) return ctx.answerCallbackQuery({ text: 'Já estou cancelando este agendamento.' });
-  cancellingEvents.add(eventId);
   try {
-    const tag = telegramCustomerTag(ctx.chat.id);
-    if (!tag) {
-      await ctx.answerCallbackQuery();
-      return ctx.reply('O cancelamento ainda não está disponível.');
-    }
-    const cancelled = await cancelCustomerBooking(tag, eventId);
-    await forgetPendingCancellation(ctx.chat.id);
-    await ctx.answerCallbackQuery({ text: 'Agendamento cancelado.' });
-    const text = `Agendamento cancelado:\n\n${bookingLine(cancelled)}\n\nQuando quiser marcar de novo, digite /start.`;
+    const result = await cancelBookingFor(ctx.chat.id, ctx.match[1]);
+    if (result.reason === 'busy') return ctx.answerCallbackQuery({ text: cancellationFailureText('busy') });
+    await ctx.answerCallbackQuery(result.ok ? { text: 'Agendamento cancelado.' } : undefined);
+    if (!result.ok) return ctx.reply(cancellationFailureText(result.reason));
+    const text = cancelledText(result.cancelled);
     await ctx.editMessageText(text).catch(() => ctx.reply(text));
   } catch (error) {
-    if (error instanceof BookingCancellationError) {
-      await ctx.answerCallbackQuery();
-      return ctx.reply(cancellationErrorMessage(error.code));
-    }
     console.error('Falha ao cancelar agendamento:', safeError(error));
     await ctx.answerCallbackQuery({ text: 'Não foi possível cancelar agora.' });
     return ctx.reply('Não consegui cancelar agora. Tente novamente em instantes.');
-  } finally {
-    cancellingEvents.delete(eventId);
   }
 });
 
@@ -152,6 +133,8 @@ bot.callbackQuery(/^slot:(.+)$/, async (ctx) => {
   if (!service || !start.isValid) return welcome(ctx);
   // Cada resumo apresentado ganha uma chave; o botão só confirma esta proposta.
   session.step = 'confirm'; session.start = start.toISO(); session.confirmationKey = randomUUID();
+  // Uma proposta nova substitui um pedido de cancelamento: "sim" passa a valer para ela.
+  session.pendingCancellation = null;
   await saveSession(ctx.chat.id, session);
   const keyboard = confirmationKeyboard(session.confirmationKey);
   await ctx.answerCallbackQuery();
@@ -204,6 +187,14 @@ bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
 bot.on('message:text', async (ctx) => {
   const text = ctx.message.text.trim();
   const session = await getSession(ctx.chat.id);
+  // "Sim"/"não" a um pedido de cancelamento é decidido aqui, como o botão; não passa pela IA.
+  try {
+    const answer = await answerPendingCancellation({ chatId: ctx.chat.id, text, session });
+    if (answer) return ctx.reply(answer);
+  } catch (error) {
+    console.error('Falha ao cancelar agendamento:', safeError(error));
+    return ctx.reply('Não consegui cancelar agora. Confira em /meusagendamentos em instantes.');
+  }
   if (config.openaiApiKey) {
     try {
       const effects = {};
