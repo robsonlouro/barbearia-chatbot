@@ -433,3 +433,9 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 **Supabase em produção:** depende de um projeto novo e separado do de desenvolvimento, criado pela pessoa usuária, com `supabase/schema.sql` do `main` aplicado e `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` no Render. As migrações da branch serão aplicadas quando a produção migrar para a arquitetura nova.
 
 **Troca de segredos:** fica para o final, por decisão da pessoa usuária: `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET` do Apps Script (curto e exposto) junto com `GOOGLE_APPS_SCRIPT_SECRET`. Depois disso, apagar o `Code-completo.gs` local.
+
+**Banco de desenvolvimento recriado (10/11/2026):** com aprovação da pessoa usuária, as 4 tabelas do `barbearia-chatbot-dev` (vazias) foram apagadas e recriadas a partir do `supabase/schema.sql` da branch, validado antes no PGlite contra um banco no formato antigo. O postflight (`supabase/checks/migrations-postflight.sql`) deu 17/17. A coluna `channel_account_id`, que não estava nas migrações, deixou de existir. Decisão encerrada.
+
+**Classificador de confirmação por IA:** descartado por decisão da pessoa usuária, seguindo a recomendação. O sim/não digitado já é decidido pelo sistema, e um classificador acrescentaria custo e risco de confirmação falsa.
+
+**Limite do Supabase gratuito:** a organização tem 2 projetos (`barbearia-chatbot-dev` e `botzinho`), que é o máximo de projetos ativos no plano gratuito. O projeto de produção exige pausar ou remover um deles, ou mudar de plano.
