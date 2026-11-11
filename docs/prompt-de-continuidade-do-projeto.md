@@ -451,3 +451,15 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 - **Não aplicar** o `schema.sql` da branch nesse projeto antes da migração da produção para a arquitetura nova; quando ela acontecer, usar as migrações e o postflight da branch.
 - **Pendente:** confirmar que a sessão sobrevive a um deploy (conversa iniciada antes, continuada depois) e que `conversation_sessions` recebe linhas; testes manuais do cancelamento digitado (PR #9) e das datas (PR #10); Node do workflow da branch (editar pela web); troca de segredos e remoção do `Code-completo.gs` local.
 - **Dica operacional:** o `!` do Claude Code nesta máquina roda Bash; o `gh` é chamado como `"/c/Program Files/GitHub CLI/gh.exe"`.
+
+### Atualização de estado — testes em produção (10/11/2026, 21:20)
+
+- **Supabase de produção funcionando** (`barbearia-chatbot-prod`, us-east-1): tabelas do schema do `main`, RLS ligado, `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` em **Environment Variables** do Render (não em Secret Files). Sessão sobrevive a deploy (testado).
+- **Mesclados:** PR #15 (`c368bdc`, erros de handler em webhook não derrubam o bot nem vazam o token) e PR #16 (`bc247a4`, "sim, confirmo" digitado decidido pelo sistema). CI verde; deploy no ar às 21:18.
+- **Testes manuais concluídos:** datas, confirmação por botão e por texto, cancelamento digitado. Detalhes: livro, seção 11.47.
+- **Pendentes:**
+  1. Portar PRs #15 e #16 para a branch `refactor/channel-aware-sessions`.
+  2. Regra única para "sexta que vem" (13/11 num teste, 20/11 em outro) e teste.
+  3. Pedir ao modelo texto sem Markdown.
+  4. Node do workflow da branch (editar pela web).
+  5. **Troca de segredos, por último:** `TELEGRAM_BOT_TOKEN` (**vazou no log do Render em 10/11**; gerar outro no BotFather com `/revoke` e atualizar no Render), `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET` do Apps Script junto com `GOOGLE_APPS_SCRIPT_SECRET`; depois apagar o `Code-completo.gs` local.

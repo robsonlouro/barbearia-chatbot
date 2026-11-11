@@ -953,3 +953,24 @@ A produção passou a guardar sessões no Supabase, para que um deploy ou a hibe
 4. **Chaves só no Render** (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`); a chave `anon`/`publishable` não serve, porque as tabelas têm RLS sem políticas.
 
 Erro comum no SQL Editor: colar o caminho `supabase/schema.sql` em vez do conteúdo do arquivo gera `syntax error at or near "supabase"`.
+
+### 11.47 Testes manuais em produção e correções (10/11/2026, noite)
+
+Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos ao lado.
+
+**O que deu errado na ativação do Supabase e por quê:**
+
+- **Variáveis cadastradas como "Secret Files" no Render.** Secret Files viram arquivos em `/etc/secrets`; o bot só lê variáveis de ambiente. Sem `SUPABASE_URL`, o `store.js` caía no arquivo local, que some a cada deploy: a sessão não sobrevivia, sem nenhum erro no log. Conferência: em Environment, as duas chaves precisam aparecer em **Environment Variables**.
+- **Projeto de produção sem tabelas.** O `schema.sql` não chegou a rodar (primeiro foi colado o caminho do arquivo; depois o Run não foi concluído). Assim que as variáveis ficaram certas, toda mensagem falhou com `Could not find the table 'public.conversation_sessions'`. Para um projeto novo, foi usado o schema do `main` com a exclusão `appointments_no_overlap` criada dentro do `create table`, sem o `drop constraint` que dispara o aviso de operação destrutiva do SQL Editor.
+- **Lição:** depois de ligar um banco, conferir com uma consulta de leitura (`information_schema.tables`) antes de dar o deploy por encerrado.
+
+**Defeitos encontrados e corrigidos no `main`:**
+
+- **PR #15 — erro de handler derrubava o bot e vazava o token.** Em modo webhook o grammY não usa `bot.catch`: o `BotError` subia até o Node, que imprimia o objeto inteiro (com `api.token`) e encerrava o processo. Entre 20:43 e 21:05 o bot ficou sem responder. Agora `catchHandlerErrors()` é o primeiro middleware (log com `safeError` e `update_id`, aviso ao cliente) e `createTelegramWebhookHandler()` captura o resto e responde 200.
+- **PR #16 — "sim, confirmo" digitado dependia do modelo.** O modelo respondeu "foi confirmado" sem chamar `confirmar_agendamento`; nada foi gravado e os botões continuaram na tela. Agora `src/booking-confirmation.js` é o caminho único do botão e do texto, e uma confirmação explícita de proposta pendente é decidida antes da IA (mesmo padrão do cancelamento, seção 11.43).
+
+**Validado depois do deploy:** sessão sobrevive a deploy; datas na tabela de dias; confirmação por botão e por texto gravam na agenda; cancelamento digitado remove o evento e marca `cancelled` no Supabase.
+
+**Observado, ainda sem correção:**
+- "sexta que vem" virou 13/11 num teste e 20/11 em outro, no mesmo dia (terça, 10/11). O prompt define "sexta" e "próxima sexta", mas não "que vem"; a regra precisa ser única e testada.
+- O modelo às vezes responde com Markdown (`**Serviço:**`), que o Telegram mostra cru.
