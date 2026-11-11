@@ -1,4 +1,27 @@
 import { webhookCallback } from 'grammy';
+import { safeError } from './log-safety.js';
+
+export const HANDLER_FAILURE_REPLY = 'Tive um problema para responder agora. Tente de novo em instantes.';
+
+// Em modo webhook, o grammY não usa bot.catch: o erro de um handler sobe até o
+// servidor HTTP. Sem esta barreira, o Node imprimia o BotError inteiro (com o
+// token do bot) e encerrava o processo, deixando todos os clientes sem resposta.
+// Instale como primeiro middleware.
+export function catchHandlerErrors({ log = console.error, reply = HANDLER_FAILURE_REPLY } = {}) {
+  return async (ctx, next) => {
+    try {
+      await next();
+    } catch (error) {
+      log('Falha ao processar atualização:', { ...safeError(error), updateId: ctx.update?.update_id });
+      if (!ctx.chat?.id) return;
+      try {
+        await ctx.reply(reply);
+      } catch (replyError) {
+        log('Falha ao avisar o cliente sobre o erro:', safeError(replyError));
+      }
+    }
+  };
+}
 
 // O Telegram aceita de 1 a 256 caracteres A-Z, a-z, 0-9, _ e - no secret_token.
 // Exigimos um mínimo maior porque este segredo é a única prova de que a
@@ -53,10 +76,21 @@ export function ignoreRepeatedUpdates(deduplicator = createUpdateDeduplicator())
 
 // Após o limite, responde 200 ao Telegram e continua processando em segundo plano;
 // com o padrão "throw" do grammY, o Telegram reenviaria a mesma atualização.
-export function createTelegramWebhookHandler(bot, { secret, timeoutMilliseconds = 10_000 }) {
-  return webhookCallback(bot, 'http', {
+export function createTelegramWebhookHandler(bot, { secret, timeoutMilliseconds = 10_000, log = console.error }) {
+  const callback = webhookCallback(bot, 'http', {
     onTimeout: 'return',
     timeoutMilliseconds,
     secretToken: validateWebhookSecret(secret),
   });
+  // Última barreira: nenhum erro chega ao Node sem tratamento nem com o token.
+  // Responde 200 para o Telegram não reenviar uma atualização que vai falhar de novo.
+  return async (req, res) => {
+    try {
+      await callback(req, res);
+    } catch (error) {
+      log('Falha no webhook:', safeError(error));
+      if (!res.headersSent) res.writeHead(200);
+      if (!res.writableEnded) res.end();
+    }
+  };
 }

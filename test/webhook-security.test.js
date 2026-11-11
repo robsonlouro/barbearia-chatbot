@@ -7,6 +7,8 @@ import {
   createUpdateDeduplicator,
   ignoreRepeatedUpdates,
   createTelegramWebhookHandler,
+  catchHandlerErrors,
+  HANDLER_FAILURE_REPLY,
 } from '../src/webhook-security.js';
 
 const SECRET = 'a'.repeat(16) + '_B-9'.repeat(4);
@@ -106,5 +108,76 @@ test('runs handlers once when Telegram redelivers the same update', async () => 
   } finally {
     console.warn = warn;
     await webhook.close();
+  }
+});
+
+// Captura as chamadas à API do Telegram sem usar a rede.
+function recordApiCalls(bot) {
+  const calls = [];
+  bot.api.config.use((_prev, method, payload) => {
+    calls.push({ method, payload });
+    return Promise.resolve({ ok: true, result: true });
+  });
+  return calls;
+}
+
+const failingHandler = () => { throw new Error('Supabase sessions: Could not find the table'); };
+
+test('a failing handler is logged without the bot token and the customer gets a reply', async () => {
+  const bot = testBot();
+  const logged = [];
+  bot.use(catchHandlerErrors({ log: (...args) => logged.push(args) }));
+  const calls = recordApiCalls(bot);
+  bot.on('message', failingHandler);
+  const webhook = await startWebhook(bot);
+  try {
+    assert.equal((await webhook.post(message(30))).status, 200);
+    assert.deepEqual(calls.map((call) => [call.method, call.payload.text]), [['sendMessage', HANDLER_FAILURE_REPLY]]);
+    const text = JSON.stringify(logged);
+    assert.match(text, /Could not find the table/);
+    assert.match(text, /"updateId":30/);
+    assert.doesNotMatch(text, /123:test/, 'o token do bot não pode ir para o log');
+  } finally {
+    await webhook.close();
+  }
+});
+
+test('an error after the webhook timeout is still caught and reported', async () => {
+  const bot = testBot();
+  const logged = [];
+  bot.use(catchHandlerErrors({ log: (...args) => logged.push(args) }));
+  const calls = recordApiCalls(bot);
+  bot.on('message', async () => { await new Promise((resolve) => setTimeout(resolve, 80)); failingHandler(); });
+  const webhook = await startWebhook(bot, { timeoutMilliseconds: 20 });
+  try {
+    assert.equal((await webhook.post(message(31))).status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(calls.length, 1);
+    assert.equal(logged.length, 1);
+  } finally {
+    await webhook.close();
+  }
+});
+
+test('without the middleware, the HTTP handler answers 200 and logs only safe fields', async () => {
+  const bot = testBot();
+  bot.on('message', failingHandler);
+  const logged = [];
+  const handleUpdate = createTelegramWebhookHandler(bot, { secret: SECRET, log: (...args) => logged.push(args) });
+  const server = createServer((req, res) => handleUpdate(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': SECRET },
+      body: JSON.stringify(message(32)),
+      signal: AbortSignal.timeout(2_000),
+    });
+    assert.equal(response.status, 200, 'o Telegram não deve reenviar uma atualização que falha sempre');
+    const text = JSON.stringify(logged);
+    assert.match(text, /Could not find the table/);
+    assert.doesNotMatch(text, /123:test/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });
