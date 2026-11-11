@@ -14,9 +14,7 @@ import { answerWithAI } from './ai.js';
 import { safeError } from './log-safety.js';
 import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler, catchHandlerErrors } from './webhook-security.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
-
-// Um segundo toque em "Confirmar" enquanto o primeiro grava não cria outro evento.
-const confirmingChats = new Set();
+import { confirmPendingBooking, answerPendingBooking, bookingConfirmedText } from './booking-confirmation.js';
 
 const bot = new Bot(config.telegramToken);
 // Primeiro middleware: um erro em qualquer handler vira log seguro e aviso ao cliente.
@@ -159,33 +157,21 @@ bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'Este resumo não vale mais.' });
     return ctx.reply('Esse resumo não vale mais. Escolha o horário de novo ou continue pela conversa.');
   }
-  if (confirmingChats.has(ctx.chat.id)) return ctx.answerCallbackQuery({ text: 'Já estou confirmando este agendamento.' });
-  const proposal = pendingProposal(session);
-  const service = SERVICES.find((item) => item.id === proposal.serviceId);
-  confirmingChats.add(ctx.chat.id);
   try {
-    const start = DateTime.fromISO(proposal.start, { zone: config.timezone });
-    if (!service || !start.isValid) {
-      await ctx.answerCallbackQuery();
-      return ctx.reply('Não consegui validar esse agendamento. Inicie novamente com /start.');
-    }
     // Revalida a disponibilidade imediatamente antes de gravar, como no caminho por texto.
-    const day = start.startOf('day');
-    const stillAvailable = buildSlots(day, service.duration, await listBusyEvents(day)).some((slot) => slot.toISO() === start.toISO());
-    if (!stillAvailable) {
+    const result = await confirmPendingBooking({ chatId: ctx.chat.id, session, customerName: ctx.from.first_name });
+    if (result.reason === 'busy') return ctx.answerCallbackQuery({ text: 'Já estou confirmando este agendamento.' });
+    if (result.reason === 'taken') {
       await ctx.answerCallbackQuery({ text: 'Esse horário acabou de ser ocupado.' });
-      return showSlots(ctx, day);
+      return showSlots(ctx, result.start.startOf('day'));
     }
-    await createBooking({ service, start, customerName: session.customerName || ctx.from.first_name, chatId: ctx.chat.id, customerTag: telegramCustomerTag(ctx.chat.id) });
-    await clearSession(ctx.chat.id);
     await ctx.answerCallbackQuery();
-    await ctx.reply(`Agendamento confirmado!\n\n${service.name}\n${formatDate(start)} às ${formatTime(start)}\n\nAté lá!`);
+    if (!result.ok) return ctx.reply('Não consegui validar esse agendamento. Inicie novamente com /start.');
+    await ctx.reply(bookingConfirmedText(result.service, result.start));
   } catch (error) {
     console.error(safeError(error));
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
     await ctx.reply('Tive um problema ao gravar na agenda. Verifique a configuração do Google Calendar e tente novamente.');
-  } finally {
-    confirmingChats.delete(ctx.chat.id);
   }
 });
 
@@ -199,6 +185,14 @@ bot.on('message:text', async (ctx) => {
   } catch (error) {
     console.error('Falha ao cancelar agendamento:', safeError(error));
     return ctx.reply('Não consegui cancelar agora. Confira em /meusagendamentos em instantes.');
+  }
+  // "Sim, confirmo" a uma proposta pendente também é decidido aqui, como o botão "Confirmar".
+  try {
+    const answer = await answerPendingBooking({ chatId: ctx.chat.id, text, session, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
+    if (answer) return ctx.reply(answer);
+  } catch (error) {
+    console.error('Falha ao confirmar agendamento:', safeError(error));
+    return ctx.reply('Tive um problema ao gravar na agenda. Confira em /meusagendamentos em instantes antes de tentar de novo.');
   }
   if (config.openaiApiKey) {
     try {
