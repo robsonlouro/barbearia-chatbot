@@ -179,3 +179,88 @@ test('a new booking proposal replaces a pending cancellation', async () => {
   assert.equal(await cancellation.answerPending({ identity, text: 'sim', session: await sessions.getSession(identity) }), null);
   assert.equal((await upcoming(identity)).length, 1);
 });
+
+test('replies from the model reach the customer without Markdown', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1515');
+  const reply = await answerWithAI({
+    identity, text: 'oi', customerName: 'Lia', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions,
+    modelClient: scriptedModel([() => say('**Olá!** Qual serviço você quer?')]),
+  });
+  assert.equal(reply, 'Olá! Qual serviço você quer?');
+  assert.equal((await sessions.getSession(identity)).history.at(-1).content, 'Olá! Qual serviço você quer?');
+});
+
+// Em 10/11 o modelo respondeu "foi confirmado" a um "sim, confirmo" digitado sem gravar nada.
+// A resposta digitada agora é decidida pelo sistema, pelo mesmo caminho do botão.
+const { createAppointmentConfirmationService } = await import('../src/appointment-confirmation.js');
+const { createProposalConfirmation } = await import('../src/proposal-confirmation.js');
+// Como em produção: o Code.gs atual não grava a chave idempotente.
+function proposalConfirmationFor(sessions) {
+  return createProposalConfirmation({
+    runtime,
+    appointmentConfirmation: createAppointmentConfirmationService({ runtime, bookingService, calendarSupportsIdempotency: false, inFlight: new Set() }),
+    sessionStore: sessions,
+    customerTagFor: tagFor,
+  });
+}
+async function propose(sessions, identity, serviceId, daysAhead, slotIndex = 2) {
+  let day = future(daysAhead, 0).startOf('day');
+  if (day.weekday === 7) day = day.plus({ days: 1 });
+  let chosen;
+  await answerWithAI({
+    identity, text: `quero ${serviceId}`, customerName: 'Rui', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions,
+    modelClient: scriptedModel([
+      () => toolCall('consultar_horarios', { service_id: serviceId, date: day.toFormat('dd/LL/yyyy') }),
+      (messages) => { chosen = lastToolResult(messages).slots[slotIndex].start; return toolCall('selecionar_horario', { service_id: serviceId, start: chosen }); },
+      () => say('Confirma?'),
+    ]),
+  });
+  return chosen;
+}
+
+test('a typed yes to a pending proposal books it without asking the model', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1111');
+  const proposals = proposalConfirmationFor(sessions);
+  const chosen = await propose(sessions, identity, 'barba', 8);
+  const ask = async (text) => proposals.answerTyped({ identity, text, session: await sessions.getSession(identity), customerName: 'Rui' });
+
+  // Sem confirmação clara, nada é decidido aqui: a mensagem segue para a IA.
+  for (const text of ['sim, mas prefiro às 15h', 'pode ser às 10?', 'quero mudar', '10:30']) {
+    assert.equal(await ask(text), null, text);
+  }
+  assert.deepEqual(await upcoming(identity), []);
+
+  assert.match(await ask('sim, confirmo'), /Agendamento confirmado!\n\nBarba\n/);
+  const booked = await upcoming(identity);
+  assert.equal(booked.length, 1);
+  assert.equal(booked[0].start.toMillis(), DateTime.fromISO(chosen).toMillis());
+  // A proposta foi consumida: outro "sim" não cria um segundo evento.
+  assert.equal(await ask('sim'), null);
+  assert.equal((await upcoming(identity)).length, 1);
+});
+
+test('a typed yes does nothing while a staff approval is pending', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1212');
+  await propose(sessions, identity, 'corte', 9);
+  await sessions.saveSession(identity, { ...(await sessions.getSession(identity)), pendingApprovalId: 'apr-1' });
+  assert.equal(await proposalConfirmationFor(sessions).answerTyped({ identity, text: 'sim', session: await sessions.getSession(identity) }), null);
+  assert.deepEqual(await upcoming(identity), []);
+});
+
+test('two simultaneous confirmations create a single booking', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1414');
+  const proposals = proposalConfirmationFor(sessions);
+  await propose(sessions, identity, 'barba', 10, 4);
+  const session = await sessions.getSession(identity);
+  const replies = await Promise.all([
+    proposals.answerTyped({ identity, text: 'sim', session }),
+    proposals.answerTyped({ identity, text: 'sim', session }),
+  ]);
+  assert.equal(replies.filter((reply) => /Agendamento confirmado/.test(reply)).length, 1);
+  assert.equal(replies.filter((reply) => /Já estou confirmando/.test(reply)).length, 1);
+  assert.equal((await upcoming(identity)).length, 1);
+});

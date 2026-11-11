@@ -20,12 +20,15 @@ import { supabase } from './db.js';
 import { createSupabaseApprovalRepository } from './supabase-approval-repository.js';
 import { createHumanApprovalService } from './human-approval-service.js';
 import { createAppointmentConfirmationService } from './appointment-confirmation.js';
-import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler } from './webhook-security.js';
+import { createProposalConfirmation } from './proposal-confirmation.js';
+import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler, catchHandlerErrors } from './webhook-security.js';
 import { safeError } from './log-safety.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
 
 const bot = new Bot(config.telegramToken);
-// Primeiro middleware: uma reentrega do Telegram não executa os handlers de novo.
+// Antes de tudo: um erro em qualquer handler vira log seguro e aviso ao cliente (seção 11.47).
+bot.use(catchHandlerErrors());
+// Em seguida: uma reentrega do Telegram não executa os handlers de novo.
 bot.use(ignoreRepeatedUpdates());
 const businessRuntime = defaultBusinessRuntime;
 const bookingService = createBookingService({
@@ -133,6 +136,13 @@ const appointmentConfirmation = createAppointmentConfirmationService({
   humanApprovalService,
   approvalAvailable: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
   calendarSupportsIdempotency: !config.appsScriptUrl || config.appsScriptIdempotencyEnabled,
+});
+const proposalConfirmation = createProposalConfirmation({
+  runtime: businessRuntime,
+  appointmentConfirmation,
+  sessionStore: { getSession, saveSession, clearSession },
+  customerTagFor,
+  isApprovalStillPending: async (approvalId) => (await approvalRepository.get(approvalId))?.status === 'pending',
 });
 
 async function cancelPendingApproval(identity, session) {
@@ -446,52 +456,10 @@ bot.callbackQuery(CONFIRM_CALLBACK_PATTERN, async (ctx) => {
     await ctx.answerCallbackQuery({ text: 'Este resumo não vale mais.' });
     return ctx.reply('Esse resumo não vale mais. Escolha o horário de novo ou continue pela conversa.');
   }
-  const proposal = pendingProposal(session);
   try {
-    const start = DateTime.fromISO(proposal.start, { zone: businessRuntime.timezone });
-    const outcome = await appointmentConfirmation.confirm({
-      identity,
-      serviceId: proposal.serviceId,
-      start,
-      customerName: session.customerName || ctx.from.first_name,
-      idempotencyKey: session.confirmationKey,
-      customerTag: customerTagFor(identity),
-      onPending: ({ approvalId }) => saveSession(identity, {
-        ...session,
-        step: 'awaiting_staff',
-        pendingApprovalId: approvalId,
-      }),
-    });
-    if (outcome.status === 'in_progress') {
-      return ctx.answerCallbackQuery({ text: 'Já estou confirmando este agendamento.' });
-    }
-    if (outcome.status === 'approval_unavailable') {
-      await ctx.answerCallbackQuery({ text: 'Aprovação não disponível.' });
-      return ctx.reply('Este negócio exige aprovação da equipe, mas o recurso não está configurado. O agendamento não foi criado.');
-    }
-    if (outcome.status === 'notification_failed') {
-      await saveSession(identity, { ...session, step: 'confirm', pendingApprovalId: null });
-      await ctx.answerCallbackQuery({ text: 'Não consegui avisar a equipe.' });
-      return ctx.reply('Não consegui avisar a equipe. O agendamento não foi criado; tente novamente mais tarde.');
-    }
-    if (outcome.status === 'pending') {
-      const currentApproval = await approvalRepository.get(outcome.approvalId);
-      if (currentApproval?.status !== 'pending') {
-        await clearSession(identity);
-        await ctx.answerCallbackQuery();
-        return ctx.reply('A equipe já processou sua solicitação. Confira as mensagens do bot para ver o resultado.');
-      }
-      await ctx.answerCallbackQuery();
-      return ctx.reply('Solicitei a aprovação da equipe para este horário. Avisarei você quando houver uma decisão. Para cancelar enquanto ainda aguarda, use /cancelar.');
-    }
-    if (outcome.status !== 'confirmed') {
-      await ctx.answerCallbackQuery({ text: 'Não consegui validar o agendamento.' });
-      return ctx.reply('Não consegui validar esse agendamento. Inicie novamente com /start.');
-    }
-    const confirmed = outcome.booking;
-    await clearSession(identity);
-    await ctx.answerCallbackQuery();
-    await ctx.reply(`Agendamento confirmado!\n\n${confirmed.service.name}\n${formatDate(confirmed.start, businessRuntime)} às ${formatTime(confirmed.start)}\n\nAté lá!`);
+    const result = await proposalConfirmation.confirm({ identity, session, customerName: ctx.from.first_name });
+    await ctx.answerCallbackQuery(result.callbackText ? { text: result.callbackText } : undefined);
+    if (result.reply) await ctx.reply(result.reply);
   } catch (error) {
     console.error('Falha ao confirmar ou solicitar aprovação:', safeError(error));
     await ctx.answerCallbackQuery({ text: 'Não foi possível confirmar agora.' });
@@ -526,6 +494,14 @@ bot.on('message:text', async (ctx) => {
   } catch (error) {
     console.error('Falha ao cancelar agendamento:', safeError(error));
     return ctx.reply('Não consegui cancelar agora. Confira em /meusagendamentos em instantes.');
+  }
+  // "Sim, confirmo" a uma proposta pendente também é decidido aqui, como o botão "Confirmar".
+  try {
+    const answer = await proposalConfirmation.answerTyped({ identity, text, session, customerName: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') });
+    if (answer) return ctx.reply(answer);
+  } catch (error) {
+    console.error('Falha ao confirmar ou solicitar aprovação:', safeError(error));
+    return ctx.reply('Tive um problema ao gravar o agendamento ou solicitar a aprovação. Ele não deve ser considerado confirmado; confira em /meusagendamentos em instantes.');
   }
   if (config.openaiApiKey) {
     try {

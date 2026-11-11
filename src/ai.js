@@ -12,6 +12,7 @@ import { isExplicitCancellation } from './confirmation.js';
 import { customerTag as deriveCustomerTag } from './customer-tag.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
+import { plainText } from './plain-text.js';
 import * as defaultSessionStore from './store.js';
 
 const toolCapabilityByName = {
@@ -35,7 +36,7 @@ function createTools(runtime) {
         additionalProperties: false,
         properties: {
           service_id: { type: 'string', enum: runtime.services.map((service) => service.id) },
-          date: { type: 'string', description: 'Data em DD/MM ou DD/MM/AAAA (use a lista de próximos dias), ou hoje, amanhã ou um dia da semana como "sexta".' },
+          date: { type: 'string', description: 'Se o cliente falou um dia da semana ("sexta", "sexta que vem", "próxima sexta"), hoje ou amanhã, passe exatamente o que ele disse: o sistema resolve a data. Use DD/MM ou DD/MM/AAAA só quando o cliente disser a data.' },
         },
         required: ['service_id', 'date'],
       },
@@ -263,9 +264,9 @@ function systemPrompt(session, runtime) {
   const catalog = business.catalog.services
     .map((service) => `${service.id}: ${service.name} (${service.durationMinutes} min, ${runtime.formatCurrency(service.price)})`)
     .join('; ');
-  return `Você é o atendente virtual de ${business.displayName}. Sua persona é ${business.assistant.persona}. Responda em ${business.locale}, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${runtime.timezone}.
+  return `Você é o atendente virtual de ${business.displayName}. Sua persona é ${business.assistant.persona}. Responda em ${business.locale}, de forma curta, simpática e natural, em texto simples: sem Markdown, asteriscos, sublinhados ou #. Hoje é ${today} e o fuso é ${runtime.timezone}.
 
-Próximos dias: ${upcomingDaysTable(runtime, now)}. Nunca calcule datas de cabeça: para dia da semana, use esta lista; "sexta" ou "próxima sexta" é a primeira sexta da lista depois de hoje. Ao citar uma data, diga sempre o dia da semana junto, como aparece na lista.
+Próximos dias: ${upcomingDaysTable(runtime, now)}. Nunca calcule datas de cabeça: para dia da semana, use esta lista; "sexta", "nesta sexta", "próxima sexta" e "sexta que vem" significam a mesma coisa: a primeira sexta da lista depois de hoje (vale para qualquer dia da semana). Se a expressão for ambígua, como "semana que vem", "sexta da semana que vem", "a outra sexta" ou "daqui a 15 dias", pergunte a data exata antes de consultar horários. Ao citar uma data, diga sempre o dia da semana junto, como aparece na lista.
 
 Objetivo desta conversa: ${business.workflow.goal}. Informações que podem ser necessárias: ${business.workflow.collect.join(', ')}.
 Catálogo: ${catalog}.
@@ -349,7 +350,7 @@ export async function answerWithAI({
     const message = response.choices[0].message;
     messages.push(message);
     if (!message.tool_calls?.length) {
-      const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
+      const reply = plainText(message.content) || 'Pode me informar o serviço e o dia que deseja agendar?';
       await saveTurn(reply);
       return reply;
     }

@@ -974,3 +974,18 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 **Observado, ainda sem correção:**
 - "sexta que vem" virou 13/11 num teste e 20/11 em outro, no mesmo dia (terça, 10/11). O prompt define "sexta" e "próxima sexta", mas não "que vem"; a regra precisa ser única e testada.
 - O modelo às vezes responde com Markdown (`**Serviço:**`), que o Telegram mostra cru.
+
+### 11.48 Regra de "sexta que vem" e correções levadas para a branch (10/11/2026)
+
+**Regra definida pelo dono da barbearia:** "sexta", "nesta sexta", "próxima sexta" e "sexta que vem" significam a sexta desta semana, ou seja, a primeira depois de hoje (numa sexta, a da semana seguinte). Na dúvida, perguntar a data exata.
+
+**Como a regra é aplicada (PR #17 no `main`):**
+- A ferramenta `consultar_horarios` pede a expressão do cliente para dias da semana; quem resolve é `parseDate`, e não o modelo. DD/MM só quando o cliente disser a data.
+- `parseDate` devolve `null` para "semana que vem", "sexta da semana que vem", "a outra sexta" e "daqui a 15 dias"; o prompt manda perguntar a data nesses casos.
+- `plainText()` (`src/plain-text.js`) tira `**`, `__`, crases e `#` da resposta do modelo antes de enviar e de gravar no histórico.
+
+**Branch `refactor/channel-aware-sessions`:** recebeu os PRs #15, #16 e #17.
+- #15: `src/webhook-security.js` e testes iguais aos do `main`; `catchHandlerErrors()` é o primeiro middleware.
+- #16: `src/proposal-confirmation.js` (`createProposalConfirmation`) é o caminho único do botão "Confirmar" e do "sim" digitado, sobre o `appointmentConfirmation` (inclui aprovação da equipe). O botão ficou com poucas linhas; o texto é decidido antes da IA. Com aprovação pendente, um "sim" digitado não faz nada (dupla proteção: `pendingProposal` já devolve `null` nesse caso).
+- #17: mesmas mudanças de prompt, ferramenta, `plainText` e testes de data.
+- 168 testes aprovados. Mutações que removem a exigência de confirmação explícita, a limpeza da sessão após confirmar e a chamada a `plainText` derrubam testes.

@@ -463,3 +463,9 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
   3. Pedir ao modelo texto sem Markdown.
   4. Node do workflow da branch (editar pela web).
   5. **Troca de segredos, por último:** `TELEGRAM_BOT_TOKEN` (**vazou no log do Render em 10/11**; gerar outro no BotFather com `/revoke` e atualizar no Render), `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET` do Apps Script junto com `GOOGLE_APPS_SCRIPT_SECRET`; depois apagar o `Code-completo.gs` local.
+
+### Atualização de estado — regra de datas e branch alinhada (10/11/2026, noite)
+
+- **PR #17 aberto no `main`** (`fix/weekday-rule-main`): "sexta que vem" é a sexta desta semana, expressões ambíguas viram pergunta, respostas sem Markdown. Aguarda merge.
+- **Branch alinhada:** PRs #15, #16 e #17 portados; 168 testes. Detalhes: livro, seção 11.48.
+- **Pendente:** Node do workflow da branch (editar pela web, porque o `gh` não tem o escopo `workflow`); troca de segredos (feita pela pessoa usuária no dia seguinte, incluindo o `TELEGRAM_BOT_TOKEN`).
