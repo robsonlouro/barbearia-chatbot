@@ -218,3 +218,66 @@ test('a typed no keeps the booking, and a new booking proposal replaces the requ
   assert.equal(await answerPendingCancellation({ chatId, text: 'sim', session: await getSession(chatId) }), null);
   assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
 });
+
+// Em 10/11 o modelo respondeu "foi confirmado" a um "sim, confirmo" digitado sem gravar nada.
+// A resposta digitada agora é decidida pelo sistema, sem o modelo, como o botão.
+test('a typed yes to a pending proposal books it without asking the model', async () => {
+  const { answerWithAI } = await import('../src/ai.js');
+  const { getSession } = await import('../src/store.js');
+  const { answerPendingBooking } = await import('../src/booking-confirmation.js');
+  const chatId = '1111';
+  let slotDay = DateTime.now().setZone('America/Sao_Paulo').plus({ days: 8 }).startOf('day');
+  if (slotDay.weekday === 7) slotDay = slotDay.plus({ days: 1 });
+  let chosen;
+  await answerWithAI({ chatId, text: 'quero barba', customerName: 'Rui', session: await getSession(chatId), client: scriptedModel([
+    () => toolCall('consultar_horarios', { service_id: 'barba', date: slotDay.toFormat('dd/LL/yyyy') }),
+    (messages) => { chosen = lastToolResult(messages).slots[2].start; return toolCall('selecionar_horario', { service_id: 'barba', start: chosen }); },
+    () => say('Confirma?'),
+  ]) });
+  const ask = async (text) => answerPendingBooking({ chatId, text, session: await getSession(chatId), customerName: 'Rui' });
+
+  // Sem confirmação clara, nada é decidido aqui: a mensagem segue para a IA.
+  for (const text of ['sim, mas prefiro às 15h', 'pode ser às 10?', 'quero mudar', '10:30']) {
+    assert.equal(await ask(text), null, text);
+  }
+  assert.deepEqual(await listUpcomingBookings(telegramCustomerTag(chatId)), []);
+
+  assert.match(await ask('sim, confirmo'), /Agendamento confirmado!\n\nBarba\n/);
+  const booked = await listUpcomingBookings(telegramCustomerTag(chatId));
+  assert.equal(booked.length, 1);
+  assert.equal(booked[0].start.toISO(), DateTime.fromISO(chosen, { zone: 'America/Sao_Paulo' }).toISO());
+  // A proposta foi consumida: outro "sim" não cria um segundo evento.
+  assert.equal(await ask('sim'), null);
+  assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
+});
+
+test('a typed yes for a slot taken meanwhile books nothing and drops the proposal', async () => {
+  const { getSession, saveSession } = await import('../src/store.js');
+  const { answerPendingBooking } = await import('../src/booking-confirmation.js');
+  const chatId = '1212';
+  let start = DateTime.now().setZone('America/Sao_Paulo').plus({ days: 9 }).set({ hour: 14, minute: 0, second: 0, millisecond: 0 });
+  if (start.weekday === 7) start = start.plus({ days: 1 });
+  await saveSession(chatId, { step: 'confirm', serviceId: 'corte', pendingStart: start.toISO(), confirmationKey: 'chave-1212' });
+  await createBooking({ service: SERVICES.find((s) => s.id === 'corte'), start, customerName: 'Outro', chatId: '1313', customerTag: telegramCustomerTag('1313') });
+
+  assert.match(await answerPendingBooking({ chatId, text: 'confirmo', session: await getSession(chatId) }), /acabou de ser ocupado/);
+  assert.deepEqual(await listUpcomingBookings(telegramCustomerTag(chatId)), []);
+  assert.equal(await answerPendingBooking({ chatId, text: 'sim', session: await getSession(chatId) }), null);
+});
+
+test('two simultaneous confirmations create a single booking', async () => {
+  const { getSession, saveSession } = await import('../src/store.js');
+  const { answerPendingBooking } = await import('../src/booking-confirmation.js');
+  const chatId = '1414';
+  let start = DateTime.now().setZone('America/Sao_Paulo').plus({ days: 10 }).set({ hour: 16, minute: 0, second: 0, millisecond: 0 });
+  if (start.weekday === 7) start = start.plus({ days: 1 });
+  await saveSession(chatId, { step: 'confirm', serviceId: 'barba', pendingStart: start.toISO(), confirmationKey: 'chave-1414' });
+  const session = await getSession(chatId);
+  const replies = await Promise.all([
+    answerPendingBooking({ chatId, text: 'sim', session }),
+    answerPendingBooking({ chatId, text: 'sim', session }),
+  ]);
+  assert.equal(replies.filter((reply) => /Agendamento confirmado/.test(reply)).length, 1);
+  assert.equal(replies.filter((reply) => /Já estou confirmando/.test(reply)).length, 1);
+  assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
+});
