@@ -12,13 +12,15 @@ import { cancelListKeyboard, cancelConfirmKeyboard, cancellationErrorMessage, CA
 import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { answerWithAI } from './ai.js';
 import { safeError } from './log-safety.js';
-import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler } from './webhook-security.js';
+import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler, catchHandlerErrors } from './webhook-security.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
 
 // Um segundo toque em "Confirmar" enquanto o primeiro grava não cria outro evento.
 const confirmingChats = new Set();
 
 const bot = new Bot(config.telegramToken);
+// Primeiro middleware: um erro em qualquer handler vira log seguro e aviso ao cliente.
+bot.use(catchHandlerErrors());
 // O Telegram reenvia a atualização quando a resposta demora (instância acordando no Render).
 bot.use(ignoreRepeatedUpdates());
 const serviceKeyboard = () => new InlineKeyboard(SERVICES.map((s) => [InlineKeyboard.text(`${s.name} · ${s.duration} min`, `service:${s.id}`)]));
