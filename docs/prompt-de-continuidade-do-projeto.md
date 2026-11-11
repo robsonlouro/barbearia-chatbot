@@ -469,3 +469,4 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 - **PR #17 aberto no `main`** (`fix/weekday-rule-main`): "sexta que vem" é a sexta desta semana, expressões ambíguas viram pergunta, respostas sem Markdown. Aguarda merge.
 - **Branch alinhada:** PRs #15, #16 e #17 portados; 168 testes. Detalhes: livro, seção 11.48.
 - **Pendente:** Node do workflow da branch (editar pela web, porque o `gh` não tem o escopo `workflow`); troca de segredos (feita pela pessoa usuária no dia seguinte, incluindo o `TELEGRAM_BOT_TOKEN`).
+- **Workflow da branch** atualizado pela web (`8e89d8c`): Node 22 e 24, igual ao `main`; CI verde nas duas versões.
