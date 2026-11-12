@@ -989,3 +989,13 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 - #16: `src/proposal-confirmation.js` (`createProposalConfirmation`) é o caminho único do botão "Confirmar" e do "sim" digitado, sobre o `appointmentConfirmation` (inclui aprovação da equipe). O botão ficou com poucas linhas; o texto é decidido antes da IA. Com aprovação pendente, um "sim" digitado não faz nada (dupla proteção: `pendingProposal` já devolve `null` nesse caso).
 - #17: mesmas mudanças de prompt, ferramenta, `plainText` e testes de data.
 - 168 testes aprovados. Mutações que removem a exigência de confirmação explícita, a limpeza da sessão após confirmar e a chamada a `plainText` derrubam testes.
+
+### 11.49 Datas resolvidas antes do modelo (12/11/2026)
+
+**O que aconteceu:** depois do PR #17, numa quinta (12/11), "quero marcar um corte na sexta que vem" recebeu "A próxima sexta é dia 20/11/2026" (certo: 13/11). O modelo respondeu sem chamar ferramenta, puxado pelo histórico da conversa de 10/11, em que outra "sexta que vem" tinha virado 20/11. A regra no prompt e na descrição da ferramenta não alcança uma resposta dada sem ferramenta.
+
+**Correção (PR #18 no `main`, portada para a branch):** `src/date-mentions.js` encontra na mensagem do cliente expressões de dia da semana, "hoje" e "amanhã", resolve cada uma com `parseDate` e acrescenta uma nota de sistema só para aquele turno ("na sexta que vem" = sexta-feira, 13/11/2026), com a instrução de usá-la mesmo que o histórico diga outra coisa. Expressões ambíguas ("sexta da semana que vem", "na outra sexta", "semana que vem", "daqui a 15 dias") vão na nota com a instrução de perguntar a data exata. A nota não entra no histórico.
+
+**Validado no Telegram (11:40):** "sexta que vem" virou 13/11 com o histórico ainda mostrando 20/11; "sexta da semana que vem" fez o bot pedir a data exata.
+
+**Princípio reforçado:** tudo que é cálculo (datas, disponibilidade, confirmação) fica no código; o modelo recebe resultados prontos e só conduz a conversa.

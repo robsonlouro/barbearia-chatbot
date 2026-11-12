@@ -13,6 +13,7 @@ import { customerTag as deriveCustomerTag } from './customer-tag.js';
 import { parseDate, formatDate, formatTime } from './date.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
 import { plainText } from './plain-text.js';
+import { dateMentionsNote } from './date-mentions.js';
 import * as defaultSessionStore from './store.js';
 
 const toolCapabilityByName = {
@@ -336,6 +337,9 @@ export async function answerWithAI({
     ...history,
     { role: 'user', content: text },
   ];
+  // Datas citadas pelo cliente chegam resolvidas; o modelo não faz a conta.
+  const dateNote = dateMentionsNote(text, runtime);
+  if (dateNote) messages.push({ role: 'system', content: dateNote });
 
   let selectionPreparedThisTurn = false;
   for (let round = 0; round < 4; round += 1) {

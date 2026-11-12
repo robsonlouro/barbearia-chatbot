@@ -264,3 +264,24 @@ test('two simultaneous confirmations create a single booking', async () => {
   assert.equal(replies.filter((reply) => /Já estou confirmando/.test(reply)).length, 1);
   assert.equal((await upcoming(identity)).length, 1);
 });
+
+test('the model receives the dates of the message already resolved, even against the history', async () => {
+  const { parseDate } = await import('../src/date.js');
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1616');
+  // Histórico de outra conversa em que "sexta que vem" virou outra data.
+  await sessions.saveSession(identity, { step: 'service', history: [
+    { role: 'user', content: 'sobrancelha na sexta que vem' },
+    { role: 'assistant', content: 'Sexta-feira, 20/11/2026, às 11:00.' },
+  ] });
+  let seen;
+  await answerWithAI({
+    identity, text: 'quero marcar um corte na sexta que vem', customerName: 'Lia', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions,
+    modelClient: scriptedModel([(messages) => { seen = [...messages]; return say('Para qual horário?'); }]),
+  });
+  const note = seen.at(-1);
+  assert.equal(note.role, 'system');
+  assert.ok(note.content.includes(parseDate('sexta que vem', runtime).toFormat('dd/LL/yyyy')), note.content);
+  assert.equal(seen.at(-2).content, 'quero marcar um corte na sexta que vem');
+  assert.ok((await sessions.getSession(identity)).history.every((message) => message.role !== 'system'));
+});

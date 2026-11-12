@@ -470,3 +470,10 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 - **Branch alinhada:** PRs #15, #16 e #17 portados; 168 testes. Detalhes: livro, seção 11.48.
 - **Pendente:** Node do workflow da branch (editar pela web, porque o `gh` não tem o escopo `workflow`); troca de segredos (feita pela pessoa usuária no dia seguinte, incluindo o `TELEGRAM_BOT_TOKEN`).
 - **Workflow da branch** atualizado pela web (`8e89d8c`): Node 22 e 24, igual ao `main`; CI verde nas duas versões.
+
+### Atualização de estado — 12/11/2026
+
+- **Mesclados:** PR #17 (`09942bb`, regra de "sexta que vem" e respostas sem Markdown) e PR #18 (`a0eb6f3`, datas da mensagem resolvidas pelo código antes do modelo). Testados no Telegram. Livro, seção 11.49.
+- **Branch:** PR #18 portado; 172 testes.
+- **Pendente (pessoa usuária):** troca de segredos — `TELEGRAM_BOT_TOKEN` (vazou no log em 10/11), `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET` do Apps Script com `GOOGLE_APPS_SCRIPT_SECRET`; depois apagar o `Code-completo.gs` local.
+- **Próximo passo grande:** migrar a produção para a arquitetura da branch (PR #1, rascunho).
