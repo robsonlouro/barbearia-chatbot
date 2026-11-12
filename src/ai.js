@@ -10,6 +10,7 @@ import { activeCancellation, rememberPendingCancellation, cancelBookingFor, canc
 import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { safeError } from './log-safety.js';
+import { plainText } from './plain-text.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
 
 const tools = [
@@ -23,7 +24,7 @@ const tools = [
         additionalProperties: false,
         properties: {
           service_id: { type: 'string', enum: SERVICES.map((service) => service.id) },
-          date: { type: 'string', description: 'Data em DD/MM ou DD/MM/AAAA (use a lista de próximos dias), ou hoje, amanhã ou um dia da semana como "sexta".' },
+          date: { type: 'string', description: 'Se o cliente falou um dia da semana ("sexta", "sexta que vem", "próxima sexta"), hoje ou amanhã, passe exatamente o que ele disse: o sistema resolve a data. Use DD/MM ou DD/MM/AAAA só quando o cliente disser a data.' },
         },
         required: ['service_id', 'date'],
       },
@@ -199,9 +200,9 @@ function systemPrompt(session) {
   const today = now.setLocale('pt-BR').toFormat('cccc, dd/LL/yyyy');
   // O histórico já é enviado como mensagens; repeti-lo no estado duplicaria tokens.
   const { history: _history, ...state } = session || {};
-  return `Você é o atendente virtual de uma barbearia brasileira. Responda sempre em português do Brasil, de forma curta, simpática e natural. Hoje é ${today} e o fuso é ${config.timezone}.
+  return `Você é o atendente virtual de uma barbearia brasileira. Responda sempre em português do Brasil, de forma curta, simpática e natural, em texto simples: sem Markdown, asteriscos, sublinhados ou #. Hoje é ${today} e o fuso é ${config.timezone}.
 
-Próximos dias: ${upcomingDaysTable(now)}. Nunca calcule datas de cabeça: para dia da semana, use esta lista; "sexta" ou "próxima sexta" é a primeira sexta da lista depois de hoje. Ao citar uma data, diga sempre o dia da semana junto, como aparece na lista.
+Próximos dias: ${upcomingDaysTable(now)}. Nunca calcule datas de cabeça: para dia da semana, use esta lista; "sexta", "nesta sexta", "próxima sexta" e "sexta que vem" significam a mesma coisa: a primeira sexta da lista depois de hoje (vale para qualquer dia da semana). Se a expressão for ambígua, como "semana que vem", "sexta da semana que vem", "a outra sexta" ou "daqui a 15 dias", pergunte a data exata antes de consultar horários. Ao citar uma data, diga sempre o dia da semana junto, como aparece na lista.
 
 Serviços e durações: ${SERVICES.map((service) => `${service.id}: ${service.name} (${service.duration} min, R$ ${service.price})`).join('; ')}.
 
@@ -234,7 +235,7 @@ export async function answerWithAI({ chatId, text, customerName, session, effect
     const message = response.choices[0].message;
     messages.push(message);
     if (!message.tool_calls?.length) {
-      const reply = message.content || 'Pode me informar o serviço e o dia que deseja agendar?';
+      const reply = plainText(message.content) || 'Pode me informar o serviço e o dia que deseja agendar?';
       await saveSession(chatId, { ...(await getSession(chatId)), history: appendTurn(history, { user: text, assistant: reply }), customerName });
       return reply;
     }

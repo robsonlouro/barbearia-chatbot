@@ -30,3 +30,22 @@ test('lists upcoming days with weekdays for the model', () => {
   assert.match(table, /sexta-feira 13\/11\/2026/);
   assert.equal(table.split('; ').length, 7);
 });
+
+// Terça, 10/11/2026: "sexta que vem" virou 13/11 num teste e 20/11 em outro.
+// Regra da barbearia: "sexta que vem" é a sexta desta semana; o ambíguo vira pergunta.
+test('"sexta que vem" is the coming Friday; ambiguous expressions are not resolved', () => {
+  const tuesday = DateTime.fromISO('2026-11-10T21:00:00', { zone: 'America/Sao_Paulo' }).toMillis();
+  Settings.now = () => tuesday;
+  for (const text of ['sexta que vem', 'próxima sexta', 'nesta sexta', 'sexta']) {
+    assert.equal(parseDate(text)?.toISODate(), '2026-11-13', text);
+  }
+  for (const text of ['sexta da semana que vem', 'semana que vem', 'a outra sexta', 'daqui a 15 dias']) {
+    assert.equal(parseDate(text), null, text);
+  }
+});
+
+test('on a Friday, "sexta que vem" is the following Friday', () => {
+  const friday = DateTime.fromISO('2026-11-13T10:00:00', { zone: 'America/Sao_Paulo' }).toMillis();
+  Settings.now = () => friday;
+  assert.equal(parseDate('sexta que vem')?.toISODate(), '2026-11-20');
+});

@@ -281,3 +281,13 @@ test('two simultaneous confirmations create a single booking', async () => {
   assert.equal(replies.filter((reply) => /Já estou confirmando/.test(reply)).length, 1);
   assert.equal((await listUpcomingBookings(telegramCustomerTag(chatId))).length, 1);
 });
+
+test('replies from the model reach the customer without Markdown', async () => {
+  const { answerWithAI } = await import('../src/ai.js');
+  const { getSession } = await import('../src/store.js');
+  const reply = await answerWithAI({ chatId: '1515', text: 'oi', customerName: 'Lia', session: await getSession('1515'), client: scriptedModel([
+    () => say('**Olá!** Qual serviço você quer?'),
+  ]) });
+  assert.equal(reply, 'Olá! Qual serviço você quer?');
+  assert.equal((await getSession('1515')).history.at(-1).content, 'Olá! Qual serviço você quer?');
+});
