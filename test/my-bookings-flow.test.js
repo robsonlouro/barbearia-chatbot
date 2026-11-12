@@ -291,3 +291,25 @@ test('replies from the model reach the customer without Markdown', async () => {
   assert.equal(reply, 'Olá! Qual serviço você quer?');
   assert.equal((await getSession('1515')).history.at(-1).content, 'Olá! Qual serviço você quer?');
 });
+
+test('the model receives the dates of the message already resolved, even against the history', async () => {
+  const { answerWithAI } = await import('../src/ai.js');
+  const { parseDate } = await import('../src/date.js');
+  const { saveSession, getSession } = await import('../src/store.js');
+  const chatId = '1616';
+  // Histórico de outra conversa em que "sexta que vem" virou outra data.
+  await saveSession(chatId, { step: 'service', history: [
+    { role: 'user', content: 'sobrancelha na sexta que vem' },
+    { role: 'assistant', content: 'Sexta-feira, 20/11/2026, às 11:00.' },
+  ] });
+  let seen;
+  await answerWithAI({ chatId, text: 'quero marcar um corte na sexta que vem', customerName: 'Lia', session: await getSession(chatId), client: scriptedModel([
+    (messages) => { seen = [...messages]; return say('Para qual horário?'); },
+  ]) });
+  const note = seen.at(-1);
+  assert.equal(note.role, 'system');
+  assert.ok(note.content.includes(parseDate('sexta que vem').toFormat('dd/LL/yyyy')), note.content);
+  assert.equal(seen.at(-2).content, 'quero marcar um corte na sexta que vem');
+  // A nota vale só para o turno: não vai para o histórico.
+  assert.ok((await getSession(chatId)).history.every((message) => message.role !== 'system'));
+});

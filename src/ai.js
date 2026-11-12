@@ -11,6 +11,7 @@ import { telegramCustomerTag } from './telegram-customer-tag.js';
 import { getSession, saveSession, clearSession } from './store.js';
 import { safeError } from './log-safety.js';
 import { plainText } from './plain-text.js';
+import { dateMentionsNote } from './date-mentions.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
 
 const tools = [
@@ -222,6 +223,9 @@ export async function answerWithAI({ chatId, text, customerName, session, effect
     ...history,
     { role: 'user', content: text },
   ];
+  // Datas citadas pelo cliente chegam resolvidas; o modelo não faz a conta.
+  const dateNote = dateMentionsNote(text);
+  if (dateNote) messages.push({ role: 'system', content: dateNote });
 
   for (let round = 0; round < 4; round += 1) {
     const response = await client.chat.completions.create({
