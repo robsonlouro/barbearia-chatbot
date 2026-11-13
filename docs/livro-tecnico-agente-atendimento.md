@@ -999,3 +999,15 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 **Validado no Telegram (11:40):** "sexta que vem" virou 13/11 com o histórico ainda mostrando 20/11; "sexta da semana que vem" fez o bot pedir a data exata.
 
 **Princípio reforçado:** tudo que é cálculo (datas, disponibilidade, confirmação) fica no código; o modelo recebe resultados prontos e só conduz a conversa.
+
+### 11.50 Troca de segredos e a armadilha da versão do Apps Script (12/11/2026)
+
+**O que foi trocado:** `TELEGRAM_BOT_TOKEN` (via `/revoke` no BotFather; o antigo tinha vazado no log em 10/11), `TELEGRAM_WEBHOOK_SECRET` (só no Render; o bot o registra no Telegram com `setWebhook` a cada partida) e `APP_SECRET` do Apps Script junto com `GOOGLE_APPS_SCRIPT_SECRET` no Render.
+
+**Sintoma:** depois da troca, toda consulta à agenda falhava com `Error: unauthorized` (`calendar.js`), e o bot respondia "não consegui consultar seus agendamentos". Telegram e webhook funcionavam.
+
+**Causa:** o código com o segredo novo estava salvo no editor, mas a implantação ativa do Web App continuava na Versão 5 (9/11). Clicar em "Implantar" sem trocar a Versão para "Nova versão" não publica nada. A URL e o valor no Render estavam corretos.
+
+**Como trocar o segredo do Apps Script:** editar `APP_SECRET` → salvar → Implantar → Gerenciar implantações → lápis → **Versão: Nova versão** → Implantar (a URL não muda) → mesmo valor em `GOOGLE_APPS_SCRIPT_SECRET` no Render, sem aspas nem espaços. Testar com "quais meus agendamentos?" no Telegram.
+
+**Diagnóstico rápido:** `unauthorized` no log = segredo diferente entre Render e a versão *publicada* do script; olhar primeiro a versão e a data em Gerenciar implantações.

@@ -477,3 +477,9 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 - **Branch:** PR #18 portado; 172 testes.
 - **Pendente (pessoa usuária):** troca de segredos — `TELEGRAM_BOT_TOKEN` (vazou no log em 10/11), `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET` do Apps Script com `GOOGLE_APPS_SCRIPT_SECRET`; depois apagar o `Code-completo.gs` local.
 - **Próximo passo grande:** migrar a produção para a arquitetura da branch (PR #1, rascunho).
+
+### Atualização de estado — segredos trocados (12/11/2026, noite)
+
+- Segredos trocados pela pessoa usuária: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `APP_SECRET`/`GOOGLE_APPS_SCRIPT_SECRET`. Testado no Telegram às 22:56 (agendamentos e horários de amanhã). Cópia local `Code-completo.gs` apagada.
+- Lição: o Apps Script só usa o segredo novo depois de "Nova versão" na implantação existente (livro, seção 11.50).
+- **Próximo passo grande:** migrar a produção para a arquitetura da branch (PR #1, rascunho).
