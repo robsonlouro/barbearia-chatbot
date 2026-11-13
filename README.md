@@ -22,15 +22,17 @@ Crie o bot no `@BotFather` e preencha `TELEGRAM_BOT_TOKEN`. Para ativar a conver
 
 Em modo webhook (`POLLING=false`, padrão no Render), `TELEGRAM_WEBHOOK_SECRET` é obrigatório: pelo menos 24 caracteres entre letras, números, `_` e `-`. Sem ele, ou com o valor de exemplo, o bot não inicia, porque comandos administrativos confiam no remetente informado pela atualização. Gere um valor com `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Atualizações repetidas pelo Telegram são ignoradas pelo `update_id` dentro do mesmo processo.
 
-## Meus agendamentos
+## Meus agendamentos e cancelamento
 
-O cliente consulta os próprios agendamentos futuros com `/meusagendamentos` ou perguntando na conversa. A agenda do Google é a fonte da verdade: o bot lê os eventos marcados com uma etiqueta do cliente, que fica nas propriedades privadas do evento e não aparece na agenda. A etiqueta é um HMAC de negócio + canal + contato com a chave `CUSTOMER_TAG_SECRET`; o ID do Telegram não é gravado no evento.
+O cliente consulta os agendamentos futuros com `/meusagendamentos` ou perguntando na conversa. A agenda do Google é a fonte da verdade: cada evento recebe uma etiqueta oculta nas propriedades privadas (HMAC de negócio + canal + contato com a chave `CUSTOMER_TAG_SECRET`); o ID do Telegram não é gravado no evento.
 
-Configure `CUSTOMER_TAG_SECRET` (24+ caracteres) **antes** de usar e não altere depois: eventos marcados com outra chave deixam de aparecer para o cliente, embora continuem na agenda. Com Apps Script, publique a versão de `apps-script/Code.gs` que contém a ação `listCustomerBookings`.
+Configure `CUSTOMER_TAG_SECRET` (24+ caracteres) **antes** de usar e não altere depois: eventos marcados com outra chave deixam de aparecer para o cliente, embora continuem na agenda.
+
+Cada agendamento listado tem um botão "Cancelar", que exige um segundo toque em "Sim, cancelar". Na conversa, a IA prepara o cancelamento e o bot só cancela depois de um "sim" explícito da pessoa. A agenda só apaga o evento se a etiqueta for do mesmo cliente e se o horário ainda não começou. `/cancelar` interrompe o agendamento em andamento e mostra os horários já marcados.
 
 ## Atendimento humano no Telegram
 
-Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes autorizados, separados por vírgula. Sem essa variável, o pedido de atendimento humano não será ativado. O atendente precisa iniciar uma conversa privada com o bot antes de receber notificações.
+Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes autorizados, separados por vírgula. Sem essa variável, o `/humano` responde que o atendimento humano ainda não está configurado. O atendente precisa iniciar uma conversa privada com o bot antes de receber notificações.
 
 - Cliente: envie `/humano` para pausar as respostas automáticas e pedir atendimento humano.
 - Atendente: o bot envia uma notificação com o Chat ID do cliente. Responda usando `/responder CHAT_ID mensagem`.
@@ -38,19 +40,17 @@ Configure `TELEGRAM_HANDOFF_ADMIN_IDS` com os IDs numéricos dos atendentes auto
 
 O estado de handoff é salvo junto à sessão no Supabase ou no armazenamento local. Enquanto estiver ativo, as mensagens do cliente são encaminhadas aos atendentes configurados e não passam pela IA. Proteja os IDs administrativos como credenciais de acesso.
 
-Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. O script atual ainda não implementa idempotência; não habilite aprovações humanas nesse caminho até que a chave seja persistida atomicamente e testada contra repetições. A integração direta via Service Account continua disponível como alternativa.
+## Agenda pelo Google Apps Script
 
-## Meus agendamentos e cancelamento
+Para evitar Google Cloud e cartão, use `apps-script/Code.gs`: publique-o como Web App executado por você, configure `GOOGLE_APPS_SCRIPT_URL` e `GOOGLE_APPS_SCRIPT_SECRET` no Render (o mesmo valor de `APP_SECRET` no script) e deixe `GOOGLE_SERVICE_ACCOUNT_JSON` vazio. Mantenha `GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED=false`: o script atual não implementa idempotência, então não habilite aprovações humanas nesse caminho. A integração direta via Service Account continua disponível como alternativa.
 
-O cliente consulta os agendamentos futuros com `/meusagendamentos` ou perguntando na conversa. A agenda do Google é a fonte da verdade: cada evento recebe uma etiqueta oculta (HMAC de negócio + canal + contato com a chave `CUSTOMER_TAG_SECRET`); o ID do Telegram não é gravado no evento. Configure `CUSTOMER_TAG_SECRET` (24+ caracteres) e não altere depois.
-
-Cada agendamento listado tem um botão "Cancelar". O cancelamento exige um segundo toque em "Sim, cancelar"; a agenda só apaga o evento se a etiqueta for do mesmo cliente e se o horário ainda não começou. Se o cliente pedir para desmarcar na conversa, a IA apenas faz o bot mostrar esses botões; ela não cancela sozinha. `/cancelar` interrompe o agendamento em andamento e mostra os horários já marcados.
-
-Com Apps Script, publique uma **nova versão** de `apps-script/Code.gs` com as ações `listCustomerBookings` e `cancelCustomerBooking`.
+**Ao mudar o script ou o `APP_SECRET`:** salve, abra Implantar → Gerenciar implantações → lápis → **Versão: "Nova versão"** → Implantar. Sem trocar a versão, o Web App continua rodando o código antigo, e o bot recebe `unauthorized`. Edite a implantação existente para a URL não mudar.
 
 ## Supabase
 
-Crie um projeto gratuito no Supabase, abra o SQL Editor e execute `supabase/schema.sql`. No Render, configure `SUPABASE_URL` com a URL do projeto e `SUPABASE_SERVICE_ROLE_KEY` com a chave secreta `service_role`. Essa chave deve ficar somente nas variáveis protegidas do Render. Com essas variáveis, as sessões passam a ser persistidas no Supabase e cada agendamento confirmado é registrado na tabela `appointments`.
+Crie um projeto gratuito no Supabase, abra o SQL Editor, **cole o conteúdo** de `supabase/schema.sql` (não o caminho do arquivo) e execute. No Render, configure `SUPABASE_URL` com a URL do projeto e `SUPABASE_SERVICE_ROLE_KEY` com a chave secreta `service_role`. Use **Environment Variables**, não Secret Files: arquivos secretos não viram variáveis de ambiente, e o bot volta a guardar sessões em arquivo local, que se perde a cada deploy. A chave `service_role` deve ficar somente no Render. Com essas variáveis, as sessões ficam no Supabase e cada agendamento confirmado é registrado na tabela `appointments`.
+
+Bancos criados antes da versão por negócio precisam das migrações em `supabase/migrations/`; veja `docs/plano-migracao-producao.md` e as verificações em `supabase/checks/`.
 
 ## Configuração do negócio
 
