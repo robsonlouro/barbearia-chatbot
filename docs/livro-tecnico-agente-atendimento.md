@@ -1011,3 +1011,9 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 **Como trocar o segredo do Apps Script:** editar `APP_SECRET` → salvar → Implantar → Gerenciar implantações → lápis → **Versão: Nova versão** → Implantar (a URL não muda) → mesmo valor em `GOOGLE_APPS_SCRIPT_SECRET` no Render, sem aspas nem espaços. Testar com "quais meus agendamentos?" no Telegram.
 
 **Diagnóstico rápido:** `unauthorized` no log = segredo diferente entre Render e a versão *publicada* do script; olhar primeiro a versão e a data em Gerenciar implantações.
+
+### 11.51 Preparação da migração da produção (13/11/2026)
+
+- **`main` mesclado na branch** (`8ba91fc`): os PRs #2 a #18 já tinham sido copiados à mão, então os conflitos ficaram com o lado da branch. Os módulos que só existiam no `main` (`booking-confirmation.js`, `telegram-customer-tag.js`) e o teste deles saíram, porque a branch usa `proposal-confirmation.js` e a etiqueta do runtime. O PR #1 ficou sem conflitos; 173 testes.
+- **Plano:** `docs/plano-migracao-producao.md`, com ensaio no dev, cópia de segurança, variáveis, janela de troca, roteiro de teste e volta atrás.
+- **Decisões:** as migrações e o deploy precisam trocar juntos (o `main` usa `onConflict: telegram_chat_id`; a branch lê `business_id`), por isso uma janela curta à noite. A volta atrás não desfaz o banco: tira `SUPABASE_URL` e reverte o merge. A etiqueta do cliente é a mesma nas duas versões, então os agendamentos antigos continuam listados. O Apps Script não muda e a idempotência continua desligada.
