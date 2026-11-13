@@ -498,3 +498,10 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 ### Atualização de estado — redação da proposta e falhas (13/11/2026)
 
 - PR `fix/proposal-and-failure-wording`: proposta como pergunta, falhas de ferramenta viram resultado (sem "um momento"), proteção do PR #4 restaurada. Livro, seção 11.53.
+
+### Estado ao fim da fase — 13/11/2026
+
+- Produção = `main` (arquitetura por negócio e canal). Todo PR novo sai do `main`; não há mais branch paralela.
+- Pendente (pessoa usuária): apagar as branches remotas já mescladas; depois de 20/11, rodar `supabase/checks/drop-backup-20261113.sql` na produção.
+- Próxima fase em aberto: aprovação da equipe (exige idempotência no Apps Script), outro negócio ou outro canal.
+- Lembretes operacionais: o Apps Script precisa de "Nova versão" a cada mudança; o Run no SQL Editor de produção é clicado pela pessoa usuária (a proteção do Claude Code bloqueia); comandos `!` longos podem quebrar ao colar.

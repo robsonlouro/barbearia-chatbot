@@ -1047,3 +1047,12 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 **Testes:** dois em `test/cancellation-flow.test.js`, com o Apps Script falso recusando o segredo. 175 testes; as três mutações (sem aviso na proposta, sem captura, erro cru) derrubam testes.
 
 **Limite:** a redação final continua sendo do modelo; o código garante só o que ele recebe e o que nunca acontece sem confirmação.
+
+### 11.54 Fechamento da fase (13/11/2026)
+
+- **Erro do pedido "segunda" (00:34, código antigo):** não houve falha técnica (nenhum "Falha na ferramenta" no log). A ferramenta recusou os dados que o modelo mandou. Com o código atual, a mesma conversa ("Eu quero cortar o cabelo segunda", "Sim") lista os horários de 16/11 e tira 13:00–14:00 por causa do evento antigo das 13:30. Encerrado.
+- **README:** seções duplicadas de "Meus agendamentos" unificadas. Ficaram registradas as lições da fase: o cancelamento por conversa exige um "sim" explícito; o Apps Script só usa um código novo depois de "Nova versão"; no SQL Editor se cola o conteúdo do `schema.sql`, não o caminho; o Supabase entra no Render como Environment Variables, não Secret Files.
+- **Cópia de segurança:** `supabase/checks/drop-backup-20261113.sql` apaga o schema `backup`; rodar depois de 20/11 se tudo seguir estável.
+- **Branches:** as 21 branches remotas (PRs #1–#20 e a `master` do commit inicial) estão inteiras no `main`. A exclusão ficou com a pessoa usuária, porque a proteção do Claude Code bloqueou o comando.
+
+**Estado ao fim da fase:** produção na arquitetura por negócio e canal (`main`), segredos trocados, testes no Telegram passando, 175 testes automáticos. Próxima fase: novos recursos (aprovação da equipe, outro negócio ou canal).

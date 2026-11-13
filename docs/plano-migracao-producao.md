@@ -73,5 +73,5 @@ O banco não precisa ser desfeito:
 3. Depois, com calma, decidir entre corrigir a branch ou desfazer a migração usando as tabelas `backup.*_20261113`.
 
 ### 7. Depois de estável
-- Apagar as tabelas `backup.*_20261113` após uma semana sem problemas.
+- Apagar as tabelas `backup.*_20261113` após uma semana sem problemas: `supabase/checks/drop-backup-20261113.sql`.
 - Atualizar o livro e o prompt de continuidade; fechar a seção "branch vs. main" (os PRs de correção passam a ir só para o `main`).
