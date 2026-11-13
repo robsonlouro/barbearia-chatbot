@@ -1030,3 +1030,20 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 - A proteção do Claude Code bloqueia o Run no SQL Editor de produção, inclusive leitura: o SQL fica pronto no editor e a pessoa usuária clica.
 
 **A partir daqui:** `main` é a arquitetura nova; correções vão em PRs pequenos direto para o `main`, sem cópia para outra branch.
+
+### 11.53 Proposta como pergunta e falhas sem "um momento" (13/11/2026)
+
+**Sintomas:** (1) antes da confirmação, o modelo escrevia "Agendei seu corte..."; (2) com a agenda fora do ar (12/11), respondia "Vamos tentar novamente... Um momento, por favor" e não voltava, porque o bot só fala quando a pessoa escreve.
+
+**Achado na migração:** a branch tinha perdido a proteção do PR #4. Uma exceção numa ferramenta (por exemplo, `consultar_meus_agendamentos` com o Apps Script recusando o segredo) derrubava a resposta inteira para a mensagem genérica de erro.
+
+**Correção:**
+- O laço de ferramentas em `answerWithAI` volta a capturar exceções: registra `Falha na ferramenta ...` com `safeError` e entrega ao modelo `{ ok: false, systemFailure: true, message: TOOL_FAILURE_MESSAGE }`. `confirmar_agendamento` continua propagando, porque a reserva pode ter sido criada antes da falha.
+- `consultar_horarios` não repassa mais o erro cru (como "unauthorized") ao modelo.
+- `TOOL_FAILURE_MESSAGE` manda pedir desculpas e pedir para tentar de novo em alguns minutos, proibindo "um momento" e promessas de voltar.
+- `selecionar_horario` devolve `PROPOSAL_NOT_BOOKED_MESSAGE`: nada foi agendado; apresente como pergunta ("Posso agendar...?").
+- As mesmas regras entraram nas "Regras do motor" do prompt.
+
+**Testes:** dois em `test/cancellation-flow.test.js`, com o Apps Script falso recusando o segredo. 175 testes; as três mutações (sem aviso na proposta, sem captura, erro cru) derrubam testes.
+
+**Limite:** a redação final continua sendo do modelo; o código garante só o que ele recebe e o que nunca acontece sem confirmação.

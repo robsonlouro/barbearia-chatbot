@@ -29,11 +29,14 @@ const script = {
 };
 vm.createContext(script);
 vm.runInContext(await readFile(new URL('../apps-script/Code.gs', import.meta.url), 'utf8'), script);
+// Simula o Apps Script recusando o segredo, como em 12/11/2026.
+let appsScriptDown = false;
 const server = createServer((req, res) => {
   let body = '';
   req.on('data', (chunk) => { body += chunk; });
   req.on('end', () => {
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (appsScriptDown) return res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
     res.end(script.doPost({ postData: { contents: body } }).text);
   });
 });
@@ -284,4 +287,61 @@ test('the model receives the dates of the message already resolved, even against
   assert.ok(note.content.includes(parseDate('sexta que vem', runtime).toFormat('dd/LL/yyyy')), note.content);
   assert.equal(seen.at(-2).content, 'quero marcar um corte na sexta que vem');
   assert.ok((await sessions.getSession(identity)).history.every((message) => message.role !== 'system'));
+});
+
+// Em 12/11 o modelo propôs com "Agendei seu corte..." e, com a agenda fora, prometeu "Um momento".
+test('a proposal tells the model nothing is booked yet and to ask', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1616');
+  let day = future(7, 0).startOf('day');
+  if (day.weekday === 7) day = day.plus({ days: 1 });
+  let proposal;
+  let systemPrompt;
+  await answerWithAI({
+    identity, text: 'quero marcar um corte', customerName: 'Rui', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions,
+    modelClient: scriptedModel([
+      (messages) => { systemPrompt = messages[0].content; return toolCall('consultar_horarios', { service_id: 'corte', date: day.toFormat('dd/LL/yyyy') }); },
+      (messages) => toolCall('selecionar_horario', { service_id: 'corte', start: lastToolResult(messages).slots[0].start }),
+      (messages) => { proposal = lastToolResult(messages); return say('Posso agendar?'); },
+    ]),
+  });
+  assert.equal(proposal.ok, true);
+  assert.match(proposal.message, /Nada foi agendado ainda/);
+  assert.ok(systemPrompt.includes('("Posso agendar...?")'));
+  assert.match(systemPrompt, /nunca diga "um momento"/);
+});
+
+test('a calendar failure becomes a tool result instead of breaking the conversation', async () => {
+  const sessions = memorySessionStore();
+  const identity = businessIdentity(runtime.businessId, 'telegram', '1717');
+  let day = future(7, 0).startOf('day');
+  if (day.weekday === 7) day = day.plus({ days: 1 });
+  const results = [];
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  appsScriptDown = true;
+  try {
+    const reply = await answerWithAI({
+      identity, text: 'quais meus agendamentos e horários de corte?', customerName: 'Rui', session: await sessions.getSession(identity), businessRuntime: runtime, sessionStore: sessions,
+      modelClient: scriptedModel([
+        () => toolCall('consultar_meus_agendamentos'),
+        (messages) => { results.push(lastToolResult(messages)); return toolCall('consultar_horarios', { service_id: 'corte', date: day.toFormat('dd/LL/yyyy') }); },
+        (messages) => { results.push(lastToolResult(messages)); return say('Desculpe, tente de novo em alguns minutos.'); },
+      ]),
+    });
+    assert.equal(reply, 'Desculpe, tente de novo em alguns minutos.');
+  } finally {
+    appsScriptDown = false;
+    console.error = originalError;
+  }
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.ok, false);
+    assert.equal(result.systemFailure, true);
+    assert.match(result.message, /Não diga "um momento"/);
+    assert.doesNotMatch(result.message, /unauthorized/);
+  }
+  assert.ok(logged.some((line) => line.includes('Falha na ferramenta consultar_meus_agendamentos')));
+  assert.ok(logged.some((line) => line.includes('Falha na ferramenta consultar_horarios')));
 });

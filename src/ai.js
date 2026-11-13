@@ -14,6 +14,12 @@ import { parseDate, formatDate, formatTime } from './date.js';
 import { appendTurn, sanitizeHistory } from './conversation-history.js';
 import { plainText } from './plain-text.js';
 import { dateMentionsNote } from './date-mentions.js';
+import { safeError } from './log-safety.js';
+
+// O bot só fala quando a pessoa escreve: "um momento" ou "vou tentar de novo"
+// deixam o cliente esperando uma mensagem que nunca chega (12/11/2026).
+export const TOOL_FAILURE_MESSAGE = 'Falha técnica ao acessar a agenda. Peça desculpas e peça para a pessoa tentar de novo em alguns minutos. Não diga "um momento" nem que vai tentar de novo: você só volta a falar quando a pessoa escrever. Não invente horários.';
+export const PROPOSAL_NOT_BOOKED_MESSAGE = 'Nada foi agendado ainda. Apresente o resumo como pergunta, por exemplo "Posso agendar corte masculino na sexta-feira, 20/11/2026, às 10:00?". Não use "agendei", "marquei" nem "está agendado" antes de confirmar_agendamento retornar ok.';
 import * as defaultSessionStore from './store.js';
 
 const toolCapabilityByName = {
@@ -118,7 +124,10 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     if (!service || !date) return { ok: false, message: 'Serviço ou data inválidos.' };
     let availability;
     try { availability = await bookingService.getAvailableSlots({ serviceId: service.id, date }); }
-    catch (error) { return { ok: false, message: error.message }; }
+    catch (error) {
+      console.error('Falha na ferramenta consultar_horarios:', safeError(error));
+      return { ok: false, systemFailure: true, message: TOOL_FAILURE_MESSAGE };
+    }
     const slots = availability.slots;
     const available = slots.map((slot) => ({ start: slot.toISO(), time: formatTime(slot) }));
     await saveSession(identity, { ...session, businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'slot', serviceId: service.id, date: date.toISODate(), availableSlots: available });
@@ -139,7 +148,7 @@ async function executeTool(name, args, { identity, customerName, session, userTe
     }
     // Uma proposta nova substitui um pedido de cancelamento: "sim" passa a valer para ela.
     await saveSession(identity, { ...(await sessions.getSession(identity)), businessId: runtime.businessId, configVersion: runtime.configVersion, step: 'confirm', serviceId: service.id, pendingStart: start.toISO(), date: date.toISODate(), confirmationKey: randomUUID(), pendingCancellation: null });
-    return { ok: true, service: service.name, date: formatDate(start, runtime), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price, currency: runtime.business.currency };
+    return { ok: true, service: service.name, date: formatDate(start, runtime), start: formatTime(start), end: formatTime(start.plus({ minutes: service.duration })), price: service.price, currency: runtime.business.currency, message: PROPOSAL_NOT_BOOKED_MESSAGE };
   }
 
   if (name === 'confirmar_agendamento') {
@@ -275,7 +284,7 @@ Catálogo: ${catalog}.
 Instruções deste negócio:
 ${instructions}
 
-Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Se a política exigir aprovação humana, informe que a solicitação aguarda a equipe e nunca diga que o agendamento está confirmado antes do resultado aprovado. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Para cancelar um agendamento já marcado, use preparar_cancelamento (com o booking_id quando a pessoa indicar qual) e nunca peça confirmação de cancelamento sem ter chamado essa ferramenta; só diga que algo foi cancelado quando confirmar_cancelamento retornar ok. Use somente as capacidades disponíveis para esta conversa.
+Regras do motor: consulte uma ferramenta antes de afirmar disponibilidade ou concluir uma ação. Se a política exigir aprovação humana, informe que a solicitação aguarda a equipe e nunca diga que o agendamento está confirmado antes do resultado aprovado. Não afirme que o negócio está fechado sem verificar a regra aplicável. Uma confirmação precisa ser explícita e vir da pessoa cliente; números de horário, como 17 ou 15:43, não são confirmação. Nunca diga que uma ação foi concluída sem receber o resultado positivo da ferramenta; antes de confirmar_agendamento retornar ok, apresente o horário como pergunta ("Posso agendar...?"), nunca como "agendei" ou "marquei". Você só fala quando a pessoa escreve: nunca diga "um momento", "vou verificar" ou "vou tentar de novo"; se uma ferramenta falhar, peça desculpas e peça para tentar de novo em alguns minutos. Não chame selecionar_horario e confirmar_agendamento no mesmo turno. Depois de selecionar_horario, o resumo é enviado com os botões "Confirmar agendamento" e "Escolher outro"; diga que o cliente pode tocar no botão ou responder por escrito. Para cancelar um agendamento já marcado, use preparar_cancelamento (com o booking_id quando a pessoa indicar qual) e nunca peça confirmação de cancelamento sem ter chamado essa ferramenta; só diga que algo foi cancelado quando confirmar_cancelamento retornar ok. Use somente as capacidades disponíveis para esta conversa.
 
 Estado atual da conversa: ${JSON.stringify(state)}`;
 }
@@ -364,7 +373,18 @@ export async function answerWithAI({
     for (const toolCall of message.tool_calls) {
       let args;
       try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch { args = {}; }
-      const result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, cancellation, effects, sessions, customerTag, selectionPreparedThisTurn });
+      let result;
+      try {
+        result = await executeTool(toolCall.function.name, args, { identity, customerName, session, userText: text, runtime, bookingService, appointmentConfirmation, cancellation, effects, sessions, customerTag, selectionPreparedThisTurn });
+      } catch (error) {
+        // A confirmação continua propagando: a reserva pode ter sido criada antes da falha.
+        if (toolCall.function.name === 'confirmar_agendamento') throw error;
+        console.error(`Falha na ferramenta ${toolCall.function.name}:`, safeError(error));
+        result = toolCall.function.name === 'confirmar_cancelamento'
+          // A agenda pode ter apagado o evento antes da falha: não afirme nem negue.
+          ? { ok: false, systemFailure: true, message: 'Não consegui confirmar o cancelamento agora. Peça desculpas e oriente a conferir em /meusagendamentos em alguns minutos; não diga que foi cancelado nem "um momento".' }
+          : { ok: false, systemFailure: true, message: TOOL_FAILURE_MESSAGE };
+      }
       messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
       if (result.status === 'pending_approval') {
         const reply = 'Solicitei a aprovação da equipe para esse horário. O agendamento ainda não está confirmado; avisarei você quando houver uma decisão.';
