@@ -29,10 +29,8 @@ Entre aplicar o SQL e o deploy da branch terminar (cerca de 3 minutos), as mensa
 ### 0. Preparação (feito em 13/11)
 - `main` mesclado na branch (`8ba91fc`); PR #1 sem conflitos; 173 testes passando.
 
-### 1. Ensaio no banco de desenvolvimento (`barbearia-chatbot-dev`)
-1. Conferir se o banco de desenvolvimento está no esquema do `main`. Se já estiver no da branch, pular para o item 3.
-2. Rodar `supabase/checks/business-scope-preflight.sql` (só leitura) e depois as migrações `202610240001`, `0002` e `0003`, nessa ordem.
-3. Rodar `supabase/checks/migrations-postflight.sql`: todas as linhas devem voltar com `ok = true`.
+### 1. Ensaio no banco de desenvolvimento (feito em 13/11)
+O dev já está no esquema da branch, então o ensaio foi feito com `supabase/checks/migration-rehearsal.sql`: dentro de uma transação, recria o esquema do `main` com dados de exemplo, aplica as três migrações, grava no formato da branch e roda a verificação. No fim, um erro proposital desfaz tudo. **Resultado: 17 de 17 OK**; sessões, cliente e agendamentos de exemplo receberam `business_id`; o dev ficou intacto.
 
 ### 2. Cópia de segurança da produção (`barbearia-chatbot-prod`)
 O plano gratuito não tem restauração por data. Antes da migração, rodar no SQL Editor:
