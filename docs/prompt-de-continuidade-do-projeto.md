@@ -494,3 +494,7 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 - **PR #1 mesclado** (`6f0d198`): a produção roda a arquitetura por negócio e canal. Banco de produção migrado (0001–0003) e verificado; cópia em `backup.*_20261113` (apagar depois de 20/11 se tudo seguir estável). Livro, seção 11.52.
 - A branch `refactor/channel-aware-sessions` cumpriu o papel; novos PRs saem do `main`.
 - **Pequenos ajustes pendentes:** (1) antes da confirmação, o modelo diz "Agendei seu corte..." quando deveria dizer "Posso agendar..."; (2) quando a agenda falha, o bot responde "Um momento, por favor" e não volta.
+
+### Atualização de estado — redação da proposta e falhas (13/11/2026)
+
+- PR `fix/proposal-and-failure-wording`: proposta como pergunta, falhas de ferramenta viram resultado (sem "um momento"), proteção do PR #4 restaurada. Livro, seção 11.53.
