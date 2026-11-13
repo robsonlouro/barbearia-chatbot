@@ -1017,3 +1017,16 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 - **`main` mesclado na branch** (`8ba91fc`): os PRs #2 a #18 já tinham sido copiados à mão, então os conflitos ficaram com o lado da branch. Os módulos que só existiam no `main` (`booking-confirmation.js`, `telegram-customer-tag.js`) e o teste deles saíram, porque a branch usa `proposal-confirmation.js` e a etiqueta do runtime. O PR #1 ficou sem conflitos; 173 testes.
 - **Plano:** `docs/plano-migracao-producao.md`, com ensaio no dev, cópia de segurança, variáveis, janela de troca, roteiro de teste e volta atrás.
 - **Decisões:** as migrações e o deploy precisam trocar juntos (o `main` usa `onConflict: telegram_chat_id`; a branch lê `business_id`), por isso uma janela curta à noite. A volta atrás não desfaz o banco: tira `SUPABASE_URL` e reverte o merge. A etiqueta do cliente é a mesma nas duas versões, então os agendamentos antigos continuam listados. O Apps Script não muda e a idempotência continua desligada.
+
+### 11.52 Produção migrada para a arquitetura nova (13/11/2026)
+
+**Como foi:** ensaio no dev com `supabase/checks/migration-rehearsal.sql` (17/17 OK, tudo desfeito no fim) → pré-verificação somente de leitura na produção (esquema igual ao do `main`; 0 sessões, 0 clientes, 4 agendamentos, 1 ativo) → cópia de segurança no schema `backup` (fora da API; tabelas `*_20261113`) → migrações 0001–0003 → verificação final 17/17 `true` → merge do PR #1 (`6f0d198`) → deploy no ar às 11:06:57.
+
+**Testado no Telegram (11:07–11:11):** agendamento antigo (feito pelo código anterior) listado, o que prova que a etiqueta é compatível; "sexta que vem" numa sexta virou 20/11; confirmação digitada criou o evento; cancelamento pelos botões; "sexta da semana que vem" virou pergunta; `/humano` avisou o atendente e `/retomar` devolveu ao bot. Nenhum erro no log.
+
+**Detalhes que apareceram:**
+- O SQL Editor do Supabase pergunta se as tabelas novas devem ser criadas com RLS: escolher "com RLS".
+- O comando `gh pr ready ... && gh pr merge ...` quebrou em duas linhas ao colar no `!`; só o `ready` rodou.
+- A proteção do Claude Code bloqueia o Run no SQL Editor de produção, inclusive leitura: o SQL fica pronto no editor e a pessoa usuária clica.
+
+**A partir daqui:** `main` é a arquitetura nova; correções vão em PRs pequenos direto para o `main`, sem cópia para outra branch.

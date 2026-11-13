@@ -1,5 +1,7 @@
 # Plano de migração da produção para a arquitetura da branch
 
+> **Concluído em 13/11/2026** (PR #1, `6f0d198`). A cópia de segurança ficou no schema `backup` (tabelas `*_20261113`), fora da API pública. Detalhes no livro, seção 11.52.
+
 Objetivo: trocar o código em produção (`main`, `a0eb6f3`) pela branch `refactor/channel-aware-sessions` (PR #1) sem perder agendamentos, com um caminho de volta simples.
 
 ## O que muda
@@ -35,9 +37,10 @@ O dev já está no esquema da branch, então o ensaio foi feito com `supabase/ch
 ### 2. Cópia de segurança da produção (`barbearia-chatbot-prod`)
 O plano gratuito não tem restauração por data. Antes da migração, rodar no SQL Editor:
 ```sql
-create table backup_20261113_sessions as select * from public.conversation_sessions;
-create table backup_20261113_customers as select * from public.customers;
-create table backup_20261113_appointments as select * from public.appointments;
+create schema if not exists backup;
+create table backup.conversation_sessions_20261113 as select * from public.conversation_sessions;
+create table backup.customers_20261113 as select * from public.customers;
+create table backup.appointments_20261113 as select * from public.appointments;
 ```
 A agenda do Google continua sendo a fonte da verdade dos agendamentos.
 
@@ -67,8 +70,8 @@ A agenda do Google continua sendo a fonte da verdade dos agendamentos.
 O banco não precisa ser desfeito:
 1. No Render, apagar o valor de `SUPABASE_URL` (Save only). O `main` então guarda sessões em arquivo e não registra agendamentos no banco; a agenda continua funcionando.
 2. Reverter o merge do PR #1 no GitHub (botão "Revert" no PR e merge do PR de reversão). O Render publica o `main` antigo.
-3. Depois, com calma, decidir entre corrigir a branch ou desfazer a migração usando as tabelas `backup_20261113_*`.
+3. Depois, com calma, decidir entre corrigir a branch ou desfazer a migração usando as tabelas `backup.*_20261113`.
 
 ### 7. Depois de estável
-- Apagar as tabelas `backup_20261113_*` após uma semana sem problemas.
+- Apagar as tabelas `backup.*_20261113` após uma semana sem problemas.
 - Atualizar o livro e o prompt de continuidade; fechar a seção "branch vs. main" (os PRs de correção passam a ir só para o `main`).
