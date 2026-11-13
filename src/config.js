@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { BUSINESS } from './business.js';
 
 const required = (name) => {
   const value = process.env[name];
@@ -16,11 +17,14 @@ export const config = {
   appsScriptSecret: process.env.GOOGLE_APPS_SCRIPT_SECRET || '',
   calendarId: process.env.GOOGLE_CALENDAR_ID || 'primary',
   serviceAccountJson: process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '',
+  timezone: process.env.TIMEZONE || BUSINESS.timezone,
+  businessName: process.env.BUSINESS_NAME || BUSINESS.displayName,
+  openingTime: process.env.OPENING_TIME || BUSINESS.schedule.openingTime,
+  closingTime: process.env.CLOSING_TIME || BUSINESS.schedule.closingTime,
+  slotInterval: Number(process.env.SLOT_INTERVAL_MINUTES || BUSINESS.schedule.slotIntervalMinutes),
+  handoffAdminIds: (process.env.TELEGRAM_HANDOFF_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
+  telegramApprovalAdminIds: (process.env.TELEGRAM_APPROVAL_ADMIN_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
+  appsScriptIdempotencyEnabled: process.env.GOOGLE_APPS_SCRIPT_IDEMPOTENCY_ENABLED === 'true',
   // Chave do HMAC que liga eventos da agenda ao cliente; não pode mudar depois de usada.
   customerTagSecret: process.env.CUSTOMER_TAG_SECRET || '',
-  timezone: process.env.TIMEZONE || 'America/Sao_Paulo',
-  businessName: process.env.BUSINESS_NAME || 'Barbearia Clássica',
-  openingTime: process.env.OPENING_TIME || '09:00',
-  closingTime: process.env.CLOSING_TIME || '19:00',
-  slotInterval: Number(process.env.SLOT_INTERVAL_MINUTES || 30),
 };

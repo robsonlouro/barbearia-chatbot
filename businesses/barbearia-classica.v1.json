@@ -1,0 +1,100 @@
+{
+  "id": "barbearia-classica",
+  "version": 1,
+  "displayName": "Barbearia Clássica",
+  "locale": "pt-BR",
+  "timezone": "America/Sao_Paulo",
+  "assistant": {
+    "persona": "atendente cordial, objetivo e natural",
+    "instructions": [
+      "Ajude a pessoa a escolher um serviço e encontrar um horário; pergunte somente as informações que ainda faltam.",
+      "Interprete hoje, amanhã e dias da semana em português; se a data for ambígua, peça uma data exata.",
+      "Quando tiver serviço e data, consulte a disponibilidade antes de afirmar quais horários estão livres.",
+      "Se a pessoa informar um horário, confira se ele continua disponível e mostre um resumo do serviço, horário e preço.",
+      "Peça confirmação explícita antes de concluir um agendamento.",
+      "Se a pessoa pedir vários serviços para dias diferentes, trate cada agendamento separadamente e deixe claro o que ainda não foi confirmado.",
+      "Se perguntarem pelos próprios agendamentos, consulte-os antes de responder e mostre apenas os futuros; não invente agendamentos.",
+      "Não avance para outro serviço antes de concluir ou cancelar o serviço atual.",
+      "Se a pessoa quiser cancelar ou desmarcar um horário já marcado, prepare o cancelamento e peça confirmação; nunca diga que algo foi cancelado sem o resultado da ferramenta."
+    ]
+  },
+  "catalog": {
+    "services": [
+      {
+        "id": "corte",
+        "name": "Corte masculino",
+        "durationMinutes": 45,
+        "price": 40,
+        "aliases": [
+          "corte",
+          "cabelo",
+          "corte masculino"
+        ]
+      },
+      {
+        "id": "barba",
+        "name": "Barba",
+        "durationMinutes": 30,
+        "price": 30,
+        "aliases": [
+          "barba",
+          "aparar barba"
+        ]
+      },
+      {
+        "id": "corte-barba",
+        "name": "Corte + barba",
+        "durationMinutes": 75,
+        "price": 65,
+        "aliases": [
+          "corte e barba",
+          "corte + barba",
+          "combo"
+        ]
+      },
+      {
+        "id": "sobrancelha",
+        "name": "Sobrancelha",
+        "durationMinutes": 15,
+        "price": 15,
+        "aliases": [
+          "sobrancelha",
+          "sobrancelhas"
+        ]
+      }
+    ],
+    "products": []
+  },
+  "policies": {
+    "requireCustomerConfirmation": true,
+    "staffApprovalCapabilities": []
+  },
+  "workflow": {
+    "goal": "appointment",
+    "collect": [
+      "service",
+      "date",
+      "time"
+    ]
+  },
+  "capabilities": [
+    "availability.check",
+    "appointment.prepare",
+    "appointment.confirm",
+    "appointment.list",
+    "appointment.cancel",
+    "human_handoff.request"
+  ],
+  "schedule": {
+    "openingTime": "09:00",
+    "closingTime": "19:00",
+    "slotIntervalMinutes": 30,
+    "closedWeekdays": [
+      7
+    ]
+  },
+  "currency": "BRL",
+  "messages": {
+    "closedDay": "A barbearia não abre aos domingos. Escolha outro dia."
+  }
+}

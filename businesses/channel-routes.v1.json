@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "routes": [
+    {
+      "channel": "telegram",
+      "channelAccountId": "telegram-primary",
+      "businessId": "barbearia-classica",
+      "businessVersion": 1
+    }
+  ]
+}
