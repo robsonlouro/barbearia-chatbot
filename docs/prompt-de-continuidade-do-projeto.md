@@ -505,3 +505,7 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 - Pendente (pessoa usuária): apagar as branches remotas já mescladas; depois de 20/11, rodar `supabase/checks/drop-backup-20261113.sql` na produção.
 - Próxima fase em aberto: aprovação da equipe (exige idempotência no Apps Script), outro negócio ou outro canal.
 - Lembretes operacionais: o Apps Script precisa de "Nova versão" a cada mudança; o Run no SQL Editor de produção é clicado pela pessoa usuária (a proteção do Claude Code bloqueia); comandos `!` longos podem quebrar ao colar.
+
+### Atualização de estado — token mascarado nos logs (14/11/2026)
+
+- `safeError` mascara o token do bot em mensagens e stacks de erro e segue `cause` (livro 11.55). Mesma correção do agente de pedidos, onde o token vazou num `ETIMEDOUT` do `setWebhook`. 176 testes.

@@ -1056,3 +1056,7 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 - **Branches:** as 21 branches remotas (PRs #1–#20 e a `master` do commit inicial) estão inteiras no `main`. A exclusão ficou com a pessoa usuária, porque a proteção do Claude Code bloqueou o comando.
 
 **Estado ao fim da fase:** produção na arquitetura por negócio e canal (`main`), segredos trocados, testes no Telegram passando, 175 testes automáticos. Próxima fase: novos recursos (aprovação da equipe, outro negócio ou canal).
+
+### 11.55 Token do bot mascarado nos logs (14/11/2026)
+
+No agente de pedidos, irmão deste projeto, um `ETIMEDOUT` no `setWebhook` gravou o token do bot no log do Render. Os erros de rede trazem a URL da chamada, e a URL da API do Telegram contém o token (`api.telegram.org/bot<token>/...`). O `safeError` daqui é o mesmo e copiava `message` e `stack` sem filtro. Agora todo texto registrado passa por `redactSecrets`, que troca `bot<números>:<token>` por `bot<token>`, e `safeError` também segue `cause`, além de `error`. Não há sinal de que o token deste bot tenha aparecido no log; se aparecer um erro de rede do Telegram no log antigo do Render, troque o token no BotFather. 176 testes.
