@@ -509,3 +509,8 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 ### Atualização de estado — token mascarado nos logs (14/11/2026)
 
 - `safeError` mascara o token do bot em mensagens e stacks de erro e segue `cause` (livro 11.55). Mesma correção do agente de pedidos, onde o token vazou num `ETIMEDOUT` do `setWebhook`. 176 testes.
+
+### Atualização de estado — canal Instagram (15/11/2026)
+
+- Porta `POST /channels/instagram/messages` para a vitrine (`robsonlouro/vitrine-instagram`), com a mesma IA e as mesmas confirmações (livro 11.56). Variável nova no Render: `VITRINE_AGENT_SECRET`, com o mesmo valor da vitrine e do `pedidos-chatbot`. 186 testes.
+- Endereço deste serviço no Render: https://barbearia-chatbot-ce56.onrender.com (é o `AGENT_SCHEDULING_URL` da vitrine e a linha `agendamento` de `vitrine_agent_urls` no Supabase `comercio-chatbot`).

@@ -1060,3 +1060,15 @@ Testes feitos pelo Telegram Web, com o Render e o Supabase de produção abertos
 ### 11.55 Token do bot mascarado nos logs (14/11/2026)
 
 No agente de pedidos, irmão deste projeto, um `ETIMEDOUT` no `setWebhook` gravou o token do bot no log do Render. Os erros de rede trazem a URL da chamada, e a URL da API do Telegram contém o token (`api.telegram.org/bot<token>/...`). O `safeError` daqui é o mesmo e copiava `message` e `stack` sem filtro. Agora todo texto registrado passa por `redactSecrets`, que troca `bot<números>:<token>` por `bot<token>`, e `safeError` também segue `cause`, além de `error`. Não há sinal de que o token deste bot tenha aparecido no log; se aparecer um erro de rede do Telegram no log antigo do Render, troque o token no BotFather. 176 testes.
+
+### 11.56 Canal Instagram pela vitrine (15/11/2026)
+
+A conta @ia_paranegocio apresenta os dois agentes (repositório `vitrine-instagram`). O Meta entrega as mensagens à vitrine, que repassa ao agente escolhido. No Telegram nada muda.
+
+- **Porta (`src/instagram-channel.js`):** `POST /channels/instagram/messages` com o cabeçalho `x-vitrine-secret` (`VITRINE_AGENT_SECRET`, com 24+ caracteres e o mesmo valor da vitrine e do agente de pedidos). Sem ele, recusa tudo. A identidade usa o canal `instagram` mais o ID do Instagram; a sessão vai para `conversation_sessions` com `telegram_chat_id` nulo, o que o schema já permite.
+- **Mesmas regras do Telegram:** mesma IA (`answerWithAI`). "Sim" a uma proposta e "sim/não" a um cancelamento são decididos pelo código antes da IA. O botão Confirmar só vale para a proposta atual. Cancelar exige dois toques. Os botões viram respostas rápidas do Instagram, com títulos de até 20 caracteres: "Confirmar", "Escolher outro", "Sim, cancelar", "Manter", "Cancelar dd/mm hh:mm".
+- **Comandos digitados, sem barra:** "meus agendamentos", "humano" e "start"/"começar". "Humano" orienta a usar "Trocar agente" → "Falar conosco" da vitrine; o `/responder` da equipe continua só no Telegram. Sem a IA configurada, a porta responde "indisponível", porque o fluxo guiado por botões de serviço e data é só do Telegram.
+- **Limite conhecido:** o executor de aprovação da equipe aceita só o Telegram. Hoje a política da Barbearia Clássica não exige aprovação, então o Instagram confirma direto na agenda.
+- **Antes do teste ponta a ponta:** a vitrine respondia 429 ao chamar este serviço, porque a porta não existia. A vitrine também passou a acordar os agentes pelo Supabase (livro da vitrine, 5.5).
+
+Testes: 10 novos (186 no total).
