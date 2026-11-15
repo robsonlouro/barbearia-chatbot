@@ -24,6 +24,7 @@ import { createProposalConfirmation } from './proposal-confirmation.js';
 import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHandler, catchHandlerErrors } from './webhook-security.js';
 import { safeError } from './log-safety.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
+import { INSTAGRAM_PATH, createInstagramChannelHandler, createInstagramResponder } from './instagram-channel.js';
 
 const bot = new Bot(config.telegramToken);
 // Antes de tudo: um erro em qualquer handler vira log seguro e aviso ao cliente (seção 11.47).
@@ -555,7 +556,24 @@ if (process.env.POLLING === 'true') {
   // Falha fechada: sem segredo real, qualquer um poderia forjar atualizações.
   const webhookSecret = validateWebhookSecret(process.env.TELEGRAM_WEBHOOK_SECRET);
   const handleUpdate = createTelegramWebhookHandler(bot, { secret: webhookSecret });
+  // Instagram pela vitrine (livro 11.56): mesma IA e mesmas regras; sem VITRINE_AGENT_SECRET, recusa tudo.
+  const vitrineSecret = process.env.VITRINE_AGENT_SECRET && process.env.VITRINE_AGENT_SECRET.length >= 24 ? process.env.VITRINE_AGENT_SECRET : null;
+  if (!vitrineSecret) console.warn('VITRINE_AGENT_SECRET ausente ou curto (24+ caracteres): a porta do Instagram recusa as mensagens.');
+  const handleInstagram = createInstagramChannelHandler({
+    secret: vitrineSecret,
+    respond: createInstagramResponder({
+      runtime: businessRuntime,
+      sessions: { getSession, saveSession, clearSession },
+      bookingService,
+      cancellation,
+      proposalConfirmation,
+      customerTagFor,
+      aiEnabled: Boolean(config.openaiApiKey),
+      answer: ({ identity, text, customerName, session, effects }) => answerWithAI({ identity, text, customerName, session, businessRuntime, humanApprovalService, effects }),
+    }),
+  });
   const server = createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === INSTAGRAM_PATH) return handleInstagram(req, res);
     if (req.method === 'GET' && req.url === '/') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('Barbearia chatbot online');
