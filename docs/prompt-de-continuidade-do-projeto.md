@@ -514,3 +514,4 @@ Feito primeiro na produção. **PR #8** (`feat/cancel-booking-main` → `main`),
 
 - Porta `POST /channels/instagram/messages` para a vitrine (`robsonlouro/vitrine-instagram`), com a mesma IA e as mesmas confirmações (livro 11.56). Variável nova no Render: `VITRINE_AGENT_SECRET`, com o mesmo valor da vitrine e do `pedidos-chatbot`. 186 testes.
 - Endereço deste serviço no Render: https://barbearia-chatbot-ce56.onrender.com (é o `AGENT_SCHEDULING_URL` da vitrine e a linha `agendamento` de `vitrine_agent_urls` no Supabase `comercio-chatbot`).
+- Instagram testado de ponta a ponta em 15/11, com agendar, listar e cancelar (livro 11.57). No banco de produção, `conversation_sessions.telegram_chat_id` passou a aceitar nulo.
