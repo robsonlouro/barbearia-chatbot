@@ -1072,3 +1072,10 @@ A conta @ia_paranegocio apresenta os dois agentes (repositório `vitrine-instagr
 - **Antes do teste ponta a ponta:** a vitrine respondia 429 ao chamar este serviço, porque a porta não existia. A vitrine também passou a acordar os agentes pelo Supabase (livro da vitrine, 5.5).
 
 Testes: 10 novos (186 no total).
+
+### 11.57 Banco de produção e teste pelo Instagram (15/11/2026)
+
+- **Falha no primeiro teste (10:57):** a IA respondeu "instabilidade". O log mostrou `null value in column "telegram_chat_id" of relation "conversation_sessions"`: o banco de produção foi criado antes da migração que deixa esse campo opcional, e a sessão do Instagram não tem ID do Telegram. A chave primária já era `(business_id, channel, channel_user_id)`.
+- **Correção no banco de produção** (`barbearia-chatbot-prod`), aplicada pelo Claude com autorização explícita da pessoa usuária: `alter table public.conversation_sessions alter column telegram_chat_id drop not null;`, igual à linha 26 do `supabase/schema.sql`. O Telegram continua preenchendo o campo. Em `appointments`, `telegram_chat_id` continua obrigatório e recebe o ID do canal (no Instagram, o ID do Instagram).
+- **Teste ponta a ponta (11:05, Direct do @robsonlouro para o @ia_paranegocio):** menu → 1 → "Corte masculino, terça 17/11 às 10h" → disponibilidade → "sim" → proposta → "sim, confirmo" → "Agendamento confirmado!". Depois, "meus agendamentos" listou o horário, "quero cancelar o corte de terça" pediu confirmação e "sim, pode cancelar" cancelou na agenda.
+- **Observações:** no Instagram do computador as respostas rápidas não aparecem, e tudo funciona digitado. A IA às vezes pergunta "Posso agendar?" antes de montar a proposta formal; o primeiro "sim" só gera a proposta, e o segundo confirma. O mesmo acontece no Telegram.
