@@ -25,6 +25,7 @@ import { validateWebhookSecret, ignoreRepeatedUpdates, createTelegramWebhookHand
 import { safeError } from './log-safety.js';
 import { confirmationKeyboard, CONFIRM_CALLBACK_PATTERN, pendingProposal, isCurrentProposal } from './confirmation-buttons.js';
 import { INSTAGRAM_PATH, createInstagramChannelHandler, createInstagramResponder } from './instagram-channel.js';
+import { officeError } from './office-telemetry.js';
 
 const bot = new Bot(config.telegramToken);
 // Antes de tudo: um erro em qualquer handler vira log seguro e aviso ao cliente (seção 11.47).
@@ -546,7 +547,7 @@ bot.on('message:text', async (ctx) => {
   await ctx.reply('Use /start para iniciar um novo agendamento, /humano para falar com a equipe ou /cancelar para sair.');
 });
 
-bot.catch((error) => console.error('Bot error:', safeError(error)));
+bot.catch((error) => { console.error('Bot error:', safeError(error)); officeError(); });
 
 if (process.env.POLLING === 'true') {
   bot.start({ onStart: () => console.log(`${businessRuntime.business.displayName} bot iniciado em modo polling.`) });

@@ -1,6 +1,7 @@
 import { isSafeAppointmentConfirmation } from './confirmation.js';
 import { createAppointmentConfirmationService } from './appointment-confirmation.js';
 import OpenAI from 'openai';
+import { officeBusy, officeUsage } from './office-telemetry.js';
 import { DateTime } from 'luxon';
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
@@ -350,6 +351,7 @@ export async function answerWithAI({
   const dateNote = dateMentionsNote(text, runtime);
   if (dateNote) messages.push({ role: 'system', content: dateNote });
 
+  officeBusy();
   let selectionPreparedThisTurn = false;
   for (let round = 0; round < 4; round += 1) {
     const response = await client.chat.completions.create({
@@ -360,6 +362,7 @@ export async function answerWithAI({
       temperature: 0.2,
       max_tokens: 350,
     });
+    officeUsage(config.openaiModel, response.usage);
     const message = response.choices[0].message;
     messages.push(message);
     if (!message.tool_calls?.length) {
