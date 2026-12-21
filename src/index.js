@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
+import { createDemoLimit } from './demo-limit.js';
 import { defaultBusinessRuntime } from './business.js';
 import { createBookingService } from './booking-service.js';
 import { listBusyEvents, buildSlots, createBooking, listCustomerBookings, cancelCustomerBooking } from './calendar.js';
@@ -28,6 +29,9 @@ import { INSTAGRAM_PATH, createInstagramChannelHandler, createInstagramResponder
 import { officeError } from './office-telemetry.js';
 
 const bot = new Bot(config.telegramToken);
+const demoLimit = createDemoLimit({ exempt: config.handoffAdminIds });
+if (demoLimit.limit > 0) console.log(`Demonstração: até ${demoLimit.limit} mensagens por pessoa por dia.`);
+
 // Antes de tudo: um erro em qualquer handler vira log seguro e aviso ao cliente (seção 11.47).
 bot.use(catchHandlerErrors());
 // Em seguida: uma reentrega do Telegram não executa os handlers de novo.
@@ -473,6 +477,8 @@ bot.on('message:text', async (ctx) => {
   const text = ctx.message.text.trim();
   // Comandos não tratados acima não devem cair no fluxo de conversa da IA.
   if (text.startsWith('/')) return;
+  // Demonstração: até DEMO_MESSAGE_LIMIT mensagens por pessoa por dia; depois, o contato (sem chamar a IA).
+  if (!demoLimit.allow(`telegram:${ctx.from?.id}`, ctx.from?.id)) return ctx.reply(demoLimit.message);
   const identity = identityFor(ctx);
   const session = await getSession(identity);
   if (activeHandoff(session)) {
@@ -562,6 +568,7 @@ if (process.env.POLLING === 'true') {
   if (!vitrineSecret) console.warn('VITRINE_AGENT_SECRET ausente ou curto (24+ caracteres): a porta do Instagram recusa as mensagens.');
   const handleInstagram = createInstagramChannelHandler({
     secret: vitrineSecret,
+    limit: demoLimit,
     respond: createInstagramResponder({
       runtime: businessRuntime,
       sessions: { getSession, saveSession, clearSession },

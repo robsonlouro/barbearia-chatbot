@@ -26,7 +26,7 @@ test('confirms directly when staff approval is not required', async () => {
     identity: businessIdentity(runtime.businessId, 'telegram', 'chat-1'),
     serviceId: 'corte',
     start: start(runtime),
-    customerName: 'Robson',
+    customerName: 'Carlos',
   });
 
   assert.equal(result.status, 'confirmed');
@@ -53,7 +53,7 @@ test('requests staff approval and never books directly when policy requires it',
     identity: businessIdentity(runtime.businessId, 'telegram', 'chat-1'),
     serviceId: 'corte',
     start: start(runtime),
-    customerName: 'Robson',
+    customerName: 'Carlos',
   });
 
   assert.deepEqual(result, { status: 'pending', approvalId: 'approval-1' });
@@ -61,7 +61,7 @@ test('requests staff approval and never books directly when policy requires it',
   assert.equal(calls[0].capability, 'appointment.confirm');
   assert.equal(calls[0].payload.serviceId, 'corte');
   assert.equal(calls[0].payload.start, start(runtime).toISO());
-  assert.match(calls[0].summary, /Robson — Corte masculino/);
+  assert.match(calls[0].summary, /Carlos — Corte masculino/);
 });
 
 test('fails closed when approval is required but approval infrastructure is unavailable', async () => {
@@ -78,7 +78,7 @@ test('fails closed when approval is required but approval infrastructure is unav
     identity: businessIdentity(runtime.businessId, 'telegram', 'chat-1'),
     serviceId: 'corte',
     start: start(runtime),
-    customerName: 'Robson',
+    customerName: 'Carlos',
   }), { status: 'approval_unavailable' });
   assert.equal(directCalls, 0);
 });
@@ -100,7 +100,7 @@ test('does not request approval through an uncertified calendar adapter', async 
     identity: businessIdentity(runtime.businessId, 'telegram', 'chat-1'),
     serviceId: 'corte',
     start: start(runtime),
-    customerName: 'Robson',
+    customerName: 'Carlos',
   }), { status: 'approval_unavailable' });
   assert.equal(requestCalls, 0);
   assert.equal(directCalls, 0);
@@ -127,10 +127,10 @@ test('passes the proposal key to direct bookings only when the calendar honors i
   const bookingService = { async confirmBooking(input) { calls.push(input); return { booking: { id: 'event-1' } }; } };
 
   const idempotent = createAppointmentConfirmationService({ runtime, bookingService, inFlight: new Set() });
-  await idempotent.confirm({ identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson', idempotencyKey: 'proposal-1' });
+  await idempotent.confirm({ identity, serviceId: 'corte', start: start(runtime), customerName: 'Carlos', idempotencyKey: 'proposal-1' });
 
   const legacyCalendar = createAppointmentConfirmationService({ runtime, bookingService, calendarSupportsIdempotency: false, inFlight: new Set() });
-  await legacyCalendar.confirm({ identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson', idempotencyKey: 'proposal-1' });
+  await legacyCalendar.confirm({ identity, serviceId: 'corte', start: start(runtime), customerName: 'Carlos', idempotencyKey: 'proposal-1' });
 
   assert.equal(calls[0].idempotencyKey, 'proposal-1');
   assert.equal('idempotencyKey' in calls[1], false, 'um Apps Script sem idempotência rejeitaria a chave');
@@ -147,7 +147,7 @@ test('does not run two confirmations of the same conversation at the same time',
     inFlight: new Set(),
     bookingService: { async confirmBooking() { bookings += 1; await gate; return { booking: { id: 'event-1' } }; } },
   });
-  const request = { identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson' };
+  const request = { identity, serviceId: 'corte', start: start(runtime), customerName: 'Carlos' };
 
   const first = service.confirm(request);
   const second = await service.confirm(request);
@@ -172,7 +172,7 @@ test('releases the in-flight lock when the booking fails', async () => {
     inFlight: new Set(),
     bookingService: { async confirmBooking() { attempts += 1; if (attempts === 1) throw new Error('agenda indisponível'); return { booking: { id: 'event-1' } }; } },
   });
-  const request = { identity, serviceId: 'corte', start: start(runtime), customerName: 'Robson' };
+  const request = { identity, serviceId: 'corte', start: start(runtime), customerName: 'Carlos' };
 
   await assert.rejects(service.confirm(request), /agenda indisponível/);
   assert.equal((await service.confirm(request)).status, 'confirmed');

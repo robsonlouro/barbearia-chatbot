@@ -115,7 +115,7 @@ test('saves the customer state before notifying staff', async () => {
     identity: h.identity,
     capability: 'appointment.confirm',
     payload: { serviceId: 'corte', start: '2026-10-26T09:00:00.000-03:00' },
-    summary: 'Robson — Corte masculino às 9h',
+    summary: 'Carlos — Corte masculino às 9h',
     onPending: async ({ approvalId }) => {
       persistedBeforeNotification = h.records.get(approvalId)?.status === 'pending' && h.notifications.length === 0;
     },
@@ -132,7 +132,7 @@ test('does not notify staff when the requesting conversation state cannot be sav
     identity: h.identity,
     capability: 'appointment.confirm',
     payload: { serviceId: 'corte', start: '2026-10-26T09:00:00.000-03:00' },
-    summary: 'Robson — Corte masculino às 9h',
+    summary: 'Carlos — Corte masculino às 9h',
     onPending: async () => { throw new Error('session store unavailable'); },
   });
 
